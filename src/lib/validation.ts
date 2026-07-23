@@ -13,6 +13,7 @@ export const notebookCreateSchema: z.ZodType<NotebookCreateInput> =
     description: z.string().max(2000).optional(),
     visibility: z.enum(["private", "team", "public"]),
     teamId: z.string().uuid().optional(),
+    tags: z.array(z.string()).optional(),
   });
 
 export const notebookUpdateSchema: z.ZodType<NotebookUpdateInput> =
@@ -20,6 +21,7 @@ export const notebookUpdateSchema: z.ZodType<NotebookUpdateInput> =
     title: z.string().min(1).max(200).optional(),
     description: z.string().max(2000).optional(),
     visibility: z.enum(["private", "team", "public"]).optional(),
+    tags: z.array(z.string()).optional(),
   });
 
 export const teamCreateSchema: z.ZodType<TeamCreateInput> = z.object({

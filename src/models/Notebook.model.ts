@@ -22,6 +22,7 @@ export class NotebookModel extends BaseModel<Notebook> {
       visibility: input.visibility,
       ownerId,
       teamId: input.teamId,
+      tags: input.tags ?? [],
       createdAt: now,
       updatedAt: now,
       cells: [],
