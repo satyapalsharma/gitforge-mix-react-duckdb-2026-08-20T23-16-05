@@ -113,4 +113,22 @@ function initializeSchema(db: Database): void {
       }
     }
   );
+
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS users (
+      id VARCHAR PRIMARY KEY,
+      email VARCHAR NOT NULL UNIQUE,
+      name VARCHAR NOT NULL,
+      displayName VARCHAR,
+      avatar VARCHAR,
+      bio VARCHAR,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`,
+    (err) => {
+      if (err) {
+        logger.error("Failed to create users table", err);
+      }
+    }
+  );
 }
