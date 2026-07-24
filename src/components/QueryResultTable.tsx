@@ -1,6 +1,7 @@
 import React from "react";
 import { exportToCSV } from "../utils/export";
 import type { QueryResult } from "../types/query";
+import styles from "./QueryResultTable.module.css";
 
 interface QueryResultTableProps {
   result: QueryResult;
@@ -20,28 +21,28 @@ const QueryResultTable: React.FC<QueryResultTableProps> = ({ result }) => {
 
   if (!hasResults) {
     return (
-      <div className="query-result-table query-result-table--empty">
+      <div className={styles.empty}>
         <p>No results returned.</p>
       </div>
     );
   }
 
   return (
-    <div className="query-result-table">
-      <div className="query-result-table__header">
-        <span className="query-result-table__meta">
+    <div className={styles.table}>
+      <div className={styles.header}>
+        <span className={styles.meta}>
           {rowCount} row{rowCount !== 1 ? "s" : ""} returned in {result.executionTimeMs}ms
         </span>
         <button
           type="button"
-          className="query-result-table__download-btn"
+          className={styles.downloadBtn}
           onClick={handleDownloadCSV}
         >
           Download CSV
         </button>
       </div>
-      <div className="query-result-table__scroll">
-        <table className="query-result-table__table">
+      <div className={styles.scroll}>
+        <table className={styles.tableInner}>
           <thead>
             <tr>
               {columns.map((col) => (
