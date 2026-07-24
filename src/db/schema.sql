@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS notebooks (
+    id TEXT PRIMARY KEY,
+    ownerId TEXT NOT NULL,
+    title TEXT NOT NULL,
+    isArchived BOOLEAN DEFAULT FALSE,
+    parentFolderId TEXT,
+    createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    metadata TEXT
+);
