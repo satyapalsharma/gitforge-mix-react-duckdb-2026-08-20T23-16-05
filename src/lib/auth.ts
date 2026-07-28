@@ -1,7 +1,5 @@
-import "better-auth/adapters/better-sql";
 import { betterAuth } from "better-auth";
-import { createDuckDBAdapter, initializeAuthSchema } from "@/lib/duckdb-adapter";
-import { getDatabase } from "@/config/database";
+import { createDuckDBAdapter } from "@/lib/duckdb-adapter";
 import { env } from "@/config/env";
 
 export const auth = betterAuth({

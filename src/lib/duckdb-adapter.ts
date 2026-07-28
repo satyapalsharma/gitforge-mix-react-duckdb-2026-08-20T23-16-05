@@ -1,20 +1,67 @@
 import type { Adapter } from "better-auth";
-import { getDatabase, closeDatabase } from "@/config/database";
+import { getDatabase } from "@/config/database";
 import { generateId } from "@/lib/utils";
 import type { Database } from "duckdb";
 
 // Better Auth adapter interface implementation for DuckDB
-// Note: This is a custom implementation. If a official DuckDB adapter becomes available,
+// Note: This is a custom implementation. If an official DuckDB adapter becomes available,
 // it should be swapped in here.
 
 export type DuckDBAdapterOptions = {
   db?: Database;
 };
 
+export function initializeAuthSchema(db: Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT,
+      email TEXT UNIQUE,
+      emailVerified BOOLEAN DEFAULT 0,
+      image TEXT,
+      createdAt TIMESTAMP,
+      updatedAt TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      userId TEXT,
+      expiresAt TIMESTAMP,
+      createdAt TIMESTAMP,
+      updatedAt TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY,
+      userId TEXT,
+      accountId TEXT,
+      providerId TEXT,
+      accessToken TEXT,
+      refreshToken TEXT,
+      idToken TEXT,
+      password TEXT,
+      createdAt TIMESTAMP,
+      updatedAt TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS verifications (
+      id TEXT PRIMARY KEY,
+      identifier TEXT,
+      value TEXT,
+      expiresAt TIMESTAMP,
+      createdAt TIMESTAMP,
+      updatedAt TIMESTAMP
+    );
+  `);
+}
+
 export function createDuckDBAdapter(
   options: DuckDBAdapterOptions = {}
 ): Adapter {
   const db = options.db ?? getDatabase();
+
+  // Ensure auth tables exist
+  initializeAuthSchema(db);
 
   const run = (sql: string, params: unknown[] = []): { rows: unknown[]; columns: string[] } => {
     try {
@@ -415,49 +462,4 @@ export function createDuckDBAdapter(
       return true;
     },
   };
-}
-
-// Initialize schema tables if they don't exist
-export function initializeAuthSchema(db: Database): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      name TEXT,
-      email TEXT UNIQUE,
-      emailVerified BOOLEAN DEFAULT 0,
-      image TEXT,
-      createdAt TIMESTAMP,
-      updatedAt TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      userId TEXT,
-      expiresAt TIMESTAMP,
-      createdAt TIMESTAMP,
-      updatedAt TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS accounts (
-      id TEXT PRIMARY KEY,
-      userId TEXT,
-      accountId TEXT,
-      providerId TEXT,
-      accessToken TEXT,
-      refreshToken TEXT,
-      idToken TEXT,
-      password TEXT,
-      createdAt TIMESTAMP,
-      updatedAt TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS verifications (
-      id TEXT PRIMARY KEY,
-      identifier TEXT,
-      value TEXT,
-      expiresAt TIMESTAMP,
-      createdAt TIMESTAMP,
-      updatedAt TIMESTAMP
-    );
-  `);
 }
