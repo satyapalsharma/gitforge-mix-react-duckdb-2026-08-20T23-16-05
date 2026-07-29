@@ -13,6 +13,7 @@ interface NotebookState {
   createNotebook: (input: NotebookCreateInput, ownerId: string) => Promise<Notebook>;
   updateNotebook: (notebookId: string, input: NotebookUpdateInput, userId: string) => Promise<Notebook | undefined>;
   deleteNotebook: (notebookId: string, userId: string) => Promise<boolean>;
+  duplicateNotebook: (notebookId: string, userId: string) => Promise<Notebook | undefined>;
   addCell: (notebookId: string, type: Cell["type"], content: string, position: number, userId: string) => Promise<Cell>;
   updateCell: (notebookId: string, cellId: string, data: Partial<Cell>, userId: string) => Promise<Cell | undefined>;
   deleteCell: (notebookId: string, cellId: string, userId: string) => Promise<boolean>;
@@ -104,6 +105,22 @@ export const useNotebookStore = create<NotebookState>((set, get) => ({
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to delete notebook";
       logger.error("Failed to delete notebook", error);
+      set({ error: message, isLoading: false });
+      throw error;
+    }
+  },
+
+  duplicateNotebook: async (notebookId: string, userId: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const notebook = NotebookService.duplicate(notebookId, userId);
+      if (notebook) {
+        set((state) => ({ notebooks: [...state.notebooks, notebook], isLoading: false }));
+      }
+      return notebook;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to duplicate notebook";
+      logger.error("Failed to duplicate notebook", error);
       set({ error: message, isLoading: false });
       throw error;
     }
