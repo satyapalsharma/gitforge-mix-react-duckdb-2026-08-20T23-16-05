@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import type { Session } from "better-auth";
 import { createDuckDBAdapter } from "@/lib/duckdb-adapter";
 import { env } from "@/config/env";
 
@@ -18,13 +19,8 @@ export const auth = betterAuth({
 
 export async function getSession(request: Request): Promise<Session | null> {
   try {
-    const sessionToken = request.headers.get("cookie")?.match(/better-auth-session-token=([^;]+)/)?.[1];
-    if (!sessionToken) return null;
-
     const session = await auth.api.getSession({
-      headers: {
-        cookie: `better-auth-session-token=${sessionToken}`,
-      },
+      headers: request.headers,
     });
 
     return session ?? null;
