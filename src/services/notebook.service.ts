@@ -68,6 +68,19 @@ export class NotebookService {
     return notebookModel.delete(notebookId);
   }
 
+  static duplicate(notebookId: string, userId: string): Notebook | undefined {
+    const notebook = notebookModel.findById(notebookId);
+    if (!notebook) {
+      throw new NotFoundError("Notebook not found");
+    }
+
+    if (notebook.ownerId !== userId) {
+      throw new ForbiddenError("You do not own this notebook");
+    }
+
+    return notebookModel.duplicate(notebookId, userId);
+  }
+
   static addCell(input: AddCellInput, userId: string): Cell {
     const notebook = notebookModel.findById(input.notebookId);
     if (!notebook) {
