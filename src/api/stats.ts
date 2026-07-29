@@ -1,7 +1,7 @@
 import { Router, Request, Response } from "express";
 import { AuthService } from "@/services/auth.service";
 import { NotebookModel } from "@/models/Notebook.model";
- { QueryModel } from "@/models/Query.model";
+import { QueryModel } from "@/models/Query.model";
 import { UnauthorizedError } from "@/lib/errors";
 
 export interface StatsResponse {
