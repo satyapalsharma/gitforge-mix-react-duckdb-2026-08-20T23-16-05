@@ -1,4 +1,4 @@
-import { Routes, Route, Navigak } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import NotebooksPage from './pages/NotebooksPage';
 import NotebookDetailPage from './pages/NotebookDetailPage';
 
@@ -20,7 +20,7 @@ function App() {
         <Routes>
           <Route path="/" element={<NotebooksPage />} />
           <Route path="/notebooks/:id" element={<NotebookDetailPage />} />
-          <Route path="*" element={<Navigateak to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>
