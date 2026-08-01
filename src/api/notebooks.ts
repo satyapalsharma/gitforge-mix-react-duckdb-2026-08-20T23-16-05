@@ -1,10 +1,12 @@
 import { Router, Request, Response } from 'express';
 import {
   createNotebook,
+  getNotebookById,
   renameNotebook,
   archiveNotebook,
   unarchiveNotebook,
   deleteNotebook,
+  moveNotebook,
   listNotebooks,
 } from '@/lib/notebooks';
 import { AppError } from '@/lib/errors';
@@ -26,6 +28,33 @@ router.get('/', async (req: Request, res: Response) => {
     res.json(notebooks);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to fetch notebooks';
+    const status = error instanceof AppError ? (error as any).statusCode || 500 : 500;
+    res.status(status).json({ error: message });
+  }
+});
+
+// GET /api/notebooks/:id
+router.get('/:id', async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    const { id } = req.params;
+    const notebook = await getNotebookById(id);
+
+    if (!notebook) {
+      return res.status(404).json({ error: 'Notebook not found' });
+    }
+
+    if (notebook.ownerId !== userId) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    res.json(notebook);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to fetch notebook';
     const status = error instanceof AppError ? (error as any).statusCode || 500 : 500;
     res.status(status).json({ error: message });
   }
@@ -109,6 +138,26 @@ router.post('/:id/unarchive', async (req: Request, res: Response) => {
     res.status(204).send();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to unarchive notebook';
+    const status = error instanceof AppError ? (error as any).statusCode || 500 : 500;
+    res.status(status).json({ error: message });
+  }
+});
+
+// POST /api/notebooks/:id/move
+router.post('/:id/move', async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    const { id } = req.params;
+    const { parentFolderId } = req.body;
+
+    await moveNotebook(id, parentFolderId ?? null);
+    res.status(204).send();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to move notebook';
     const status = error instanceof AppError ? (error as any).statusCode || 500 : 500;
     res.status(status).json({ error: message });
   }
