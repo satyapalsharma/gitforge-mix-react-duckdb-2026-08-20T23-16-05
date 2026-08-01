@@ -48,6 +48,43 @@ export async function createNotebook(
   }
 }
 
+export async function getNotebookById(id: string): Promise<Notebook | null> {
+  try {
+    const db = getDatabase();
+    const rows = await db.query(`SELECT * FROM notebooks WHERE id = ?`, [id]);
+
+    if (rows.length === 0) return null;
+
+    const row = rows[0] as Record<string, unknown>;
+    const isArchived = (row.isArchived as number) === 1 || row.isArchived === true;
+    const metadataRaw = row.metadata as string | null;
+    let metadata: Record<string, unknown> | null = null;
+    if (metadataRaw) {
+      try {
+        metadata = JSON.parse(metadataRaw);
+      } catch {
+        metadata = null;
+      }
+    }
+
+    return {
+      id: row.id as string,
+      ownerId: row.ownerId as string,
+      title: row.title as string,
+      isArchived,
+      parentFolderId: row.parentFolderId as string | null,
+      createdAt: new Date(row.createdAt as string),
+      updatedAt: new Date(row.updatedAt as string),
+      metadata,
+    };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new InternalServerError(
+      `Failed to get notebook: ${error instanceof Error ? error.message : 'Unknown error'}`
+    );
+  }
+}
+
 export async function renameNotebook(id: string, newTitle: string): Promise<void> {
   try {
     const db = getDatabase();
@@ -144,6 +181,32 @@ export async function deleteNotebook(id: string): Promise<void> {
     if (error instanceof AppError) throw error;
     throw new InternalServerError(
       `Failed to delete notebook: ${error instanceof Error ? error.message : 'Unknown error'}`
+    );
+  }
+}
+
+export async function moveNotebook(id: string, newParentFolderId: string | null): Promise<void> {
+  try {
+    const db = getDatabase();
+    const now = new Date();
+
+    const result = await db.run(
+      `UPDATE notebooks SET parentFolderId = ?, updatedAt = ? WHERE id = ?`,
+      [newParentFolderId, now.toISOString(), id]
+    );
+
+    const changes =
+      typeof result === 'object' && result !== null && 'changes' in result
+        ? (result as any).changes
+        : result;
+
+    if (changes === 0) {
+      throw new NotFoundError('Notebook not found');
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new InternalServerError(
+      `Failed to move notebook: ${error instanceof Error ? error.message : 'Unknown error'}`
     );
   }
 }
