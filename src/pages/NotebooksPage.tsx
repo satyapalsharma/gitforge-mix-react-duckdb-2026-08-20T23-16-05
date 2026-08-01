@@ -108,25 +108,25 @@ function NotebooksPage() {
   };
 
   if (!user) {
-    return <div className=\"loading-state\">Please log in to view notebooks.</div>;
+    return <div className="loading-state">Please log in to view notebooks.</div>;
   }
 
   return (
     <div>
       <FolderBreadcrumb folders={folders} currentFolderId={currentFolderId} />
 
-      <div className=\"toggle-bar\">
+      <div className="toggle-bar">
         <label>
           <input
-            type=\"checkbox\"
-            checked={showArchived}\n
+            type="checkbox"
+            checked={showArchived}
             onChange={(e) => setShowArchived(e.target.checked)}
           />
           {' '}Show archived
         </label>
       </div>
 
-      {error && <div className=\"error-state\">{error}</div>}
+      {error && <div className="error-state">{error}</div>}
 
       <NotebookList
         notebooks={notebooks}
