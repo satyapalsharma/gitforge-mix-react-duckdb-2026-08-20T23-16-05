@@ -1,16 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { classNames } from '../lib/utils';
-
-interface Notebook {
-  id: string;
-  title: string;
-  description?: string;
-  isFavorite: boolean;
-  updatedAt: string;
-  createdAt: string;
-  userId: string;
-  visibility: string;
-}
+import { Notebook } from '../models/Notebook.model';
 
 interface NotebookListProps {
   notebooks: Notebook[];
