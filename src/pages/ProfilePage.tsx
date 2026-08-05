@@ -1,236 +1,170 @@
-import { useState, useEffect, useCallback } from "react";
-import { useSession } from "@/hooks/useSession";
+import { useEffect, useState } from "react";
+import { useAuthStore } from "@/stores/auth.store";
 import { STORAGE_KEYS } from "@/lib/constants";
-import type { ProfileData } from "@/lib/profile";
-import "./styles/profile.css";
+import { env } from "@/config/env";
 
-interface ProfileFormData {
-  displayName: string;
-  avatar: string;
-  bio: string;
+interface UsageStats {
+  totalNotebooks: number;
+  totalQueries: number;
+  estimatedStorageBytes: number;
 }
 
 export default function ProfilePage() {
-  const { userId, isAuthenticated, isLoading: sessionLoading } = useSession();
-
-  const [profile, setProfile] = useState<ProfileFormData>({
-    displayName: "",
-    avatar: "",
-    bio: "",
-  });
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const user = useAuthStore((state) => state.user);
+  const [stats, setStats] = useState<UsageStats | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-
-  const getAuthToken = useCallback((): string | null => {
-    if (typeof window === "undefined") return null;
-    return localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-  }, []);
-
-  const fetchProfile = useCallback(async () => {
-    if (!userId) return;
-
-    setIsLoading(true);
-    setError(null);
-    setSuccess(null);
-
-    try {
-      const token = getAuthToken();
-      if (!token) {
-        throw new Error("No authentication token found");
-      }
-
-      const response = await fetch("/api/profile", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-      });
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(text || `Failed to fetch profile (${response.status})`);
-      }
-
-      const data = await response.json();
-      const profileData: ProfileData = data.profile;
-
-      setProfile({
-        displayName: profileData.displayName ?? "",
-        avatar: profileData.avatar ?? "",
-        bio: profileData.bio ?? "",
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to fetch profile";
-      setError(message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [userId, getAuthToken]);
 
   useEffect(() => {
-    if (isAuthenticated && userId) {
-      fetchProfile();
-    }
-  }, [isAuthenticated, userId, fetchProfile]);
+    let cancelled = false;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setSuccess(null);
+    async function fetchStats() {
+      setIsLoading(true);
+      setError(null);
 
-    if (!userId) {
-      setError("You must be logged in to update your profile");
-      return;
-    }
+      try {
+        const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+        if (!token) {
+          throw new Error("No authentication token found");
+        }
 
-    setIsSaving(true);
+        const response = await fetch(`${env.VITE_API_URL}/api/stats`, {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        });
 
-    try {
-      const token = getAuthToken();
-      if (!token) {
-        throw new Error("No authentication token found");
+        if (!response.ok) {
+          throw new Error(`Failed to fetch stats: ${response.statusText}`);
+        }
+
+        const data: UsageStats = await response.json();
+        if (!cancelled) {
+          setStats(data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to load stats");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
-
-      const response = await fetch("/api/profile", {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          displayName: profile.displayName,
-          avatar: profile.avatar || "",
-          bio: profile.bio || "",
-        }),
-      });
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(text || `Failed to update profile (${response.status})`);
-      }
-
-      const data = await response.json();
-      const updatedProfile: ProfileData = data.profile;
-
-      setProfile({
-        displayName: updatedProfile.displayName ?? "",
-        avatar: updatedProfile.avatar ?? "",
-        bio: updatedProfile.bio ?? "",
-      });
-
-      setSuccess("Profile updated");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to update profile";
-      setError(message);
-    } finally {
-      setIsSaving(false);
     }
+
+    fetchStats();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const formatStorage = (bytes: number): string => {
+    const kb = bytes / 1024;
+    return kb.toFixed(2);
   };
-
-  const handleChange = (
-    field: keyof ProfileFormData,
-    value: string
-  ) => {
-    setProfile((prev) => ({ ...prev, [field]: value }));
-  };
-
-  if (sessionLoading) {
-    return (
-      <div className="profile-page">
-        <div className="loading-state">Loading session...</div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated || !userId) {
-    return (
-      <div className="profile-page">
-        <div className="error-state">
-          <p>Please log in to view your profile.</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (isLoading) {
-    return (
-      <div className="profile-page">
-        <div className="loading-state">Loading profile...</div>
-      </div>
-    );
-  }
 
   return (
     <div className="profile-page">
-      <h1>My Profile</h1>
+      <div className="profile-header">
+        <h1>Profile</h1>
+        {user && <p className="profile-email">{user.email}</p>}
+      </div>
 
-      <div className="profile-card">
-        {profile.avatar ? (
-          <img
-            src={profile.avatar}
-            alt="Avatar"
-            className="profile-avatar"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
-            }}
-          />
-        ) : (
-          <div className="profile-avatar-placeholder">
-            {profile.displayName ? profile.displayName.charAt(0).toUpperCase() : "?"}
+      <section className="stats-section">
+        <h2>Usage Statistics</h2>
+
+        {isLoading && <p className="stats-loading">Loading stats...</p>}
+
+        {error && <p className="stats-error">{error}</p>}
+
+        {stats && !isLoading && (
+          <div className="stats-grid">
+            <div className="stat-card">
+              <span className="stat-label">Total Notebooks</span>
+              <span className="stat-value">{stats.totalNotebooks}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Total Queries</span>
+              <span className="stat-value">{stats.totalQueries}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Estimated Storage</span>
+              <span className="stat-value">{formatStorage(stats.estimatedStorageBytes)} KB</span>
+            </div>
           </div>
         )}
+      </section>
 
-        <form className="profile-form" onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="displayName">Display Name</label>
-            <input
-              id="displayName"
-              type="text"
-              value={profile.displayName}
-              onChange={(e) => handleChange("displayName", e.target.value)}
-              placeholder="Enter your display name"
-              maxLength={100}
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="avatar">Avatar URL</label>
-            <input
-              id="avatar"
-              type="text"
-              value={profile.avatar}
-              onChange={(e) => handleChange("avatar", e.target.value)}
-              placeholder="https://example.com/avatar.png"
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="bio">Bio</label>
-            <textarea
-              id="bio"
-              value={profile.bio}
-              onChange={(e) => handleChange("bio", e.target.value)}
-              placeholder="Tell us a little about yourself"
-              maxLength={500}
-            />
-          </div>
-
-          <div className="form-actions">
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={isSaving}
-            >
-              {isSaving ? "Saving..." : "Save Changes"}
-            </button>
-
-            {success && <span className="message success">{success}</span>}
-            {error && <span className="message error">{error}</span>}
-          </div>
-        </form>
-      </div>
+      <style jsx>{`
+        .profile-page {
+          max-width: 800px;
+          margin: 0 auto;
+          padding: 2rem;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        .profile-header {
+          margin-bottom: 2rem;
+        }
+        .profile-header h1 {
+          font-size: 1.75rem;
+          margin: 0 0 0.5rem 0;
+          color: #1a1a2e;
+        }
+        .profile-email {
+          margin: 0;
+          color: #666;
+          font-size: 0.95rem;
+        }
+        .stats-section {
+          background: #ffffff;
+          border: 1px solid #e2e8f0;
+          border-radius: 8px;
+          padding: 1.5rem;
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        }
+        .stats-section h2 {
+          margin: 0 0 1rem 0;
+          font-size: 1.25rem;
+          color: #1a1a2e;
+        }
+        .stats-loading,
+        .stats-error {
+          color: #666;
+          font-size: 0.95rem;
+        }
+        .stats-error {
+          color: #e53e3e;
+        }
+        .stats-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+          gap: 1rem;
+        }
+        .stat-card {
+          background: #f7fafc;
+          border: 1px solid #e2e8f0;
+          border-radius: 6px;
+          padding: 1rem;
+          display: flex;
+          flex-direction: column;
+          gap: 0.25rem;
+        }
+        .stat-label {
+          font-size: 0.85rem;
+          color: #718096;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+        }
+        .stat-value {
+          font-size: 1.5rem;
+          font-weight: 600;
+          color: #1a1a2e;
+        }
+      `}</style>
     </div>
   );
 }
