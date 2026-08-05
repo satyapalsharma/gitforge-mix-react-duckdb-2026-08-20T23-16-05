@@ -1,47 +1,21 @@
 /**
- * Utility to export an array of objects as a CSV file download.
+ * Export utilities for downloading data in various formats.
  */
 
-export function exportToCSV(data: any[], filename: string): void {
-  if (!data || data.length === 0) {
-    return;
-  }
-
-  const headers = Object.keys(data[0]);
-
-  const escapeField = (value: any): string => {
-    if (value === null || value === undefined) {
-      return "";
-    }
-
-    const stringValue = String(value);
-
-    if (
-      stringValue.includes(",") ||
-      stringValue.includes('"') ||
-      stringValue.includes("\n") ||
-      stringValue.includes("\r")
-    ) {
-      return `"${stringValue.replace(/"/g, '""')}"`;
-    }
-
-    return stringValue;
-  };
-
-  const headerLine = headers.map(escapeField).join(",");
-  const dataLines = data.map((row) =>
-    headers.map((header) => escapeField(row[header])).join(",")
-  );
-
-  const csvContent = [headerLine, ...dataLines].join("\n");
-
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+/**
+ * Converts an array of data to a formatted JSON string and triggers a browser download.
+ *
+ * @param data - The array of objects to export
+ * @param filename - The name of the file to download (without extension)
+ */
+export function exportToJSON(data: any[], filename: string): void {
+  const jsonString = JSON.stringify(data, null, 2);
+  const blob = new Blob([jsonString], { type: "application/json" });
   const url = URL.createObjectURL(blob);
 
   const link = document.createElement("a");
-  link.setAttribute("href", url);
-  link.setAttribute("download", filename);
-  link.style.display = "none";
+  link.href = url;
+  link.download = `${filename}.json`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
