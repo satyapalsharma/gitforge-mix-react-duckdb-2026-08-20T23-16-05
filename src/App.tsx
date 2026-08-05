@@ -1,31 +1,18 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthPage } from '@/pages/AuthPage';
-import { ProtectedRoute } from '@/components/ProtectedRoute';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { NotebookPage } from '@/pages/NotebookPage';
+import NotebooksPage from './pages/NotebooksPage';
+import NotebookDetailPage from './pages/NotebookDetailPage';
 
-export function App() {
+function App() {
   return (
-    <Routes>
-      <Route path="/auth/*" element={<AuthPage />} />
-      <Route
-        path="/dashboard"
-        element={
-          <ProtectedRoute>
-            <DashboardPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/notebooks"
-        element={
-          <ProtectedRoute>
-            <NotebookPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
-    </Routes>
+    <div className="app">
+      <Routes>
+        <Route path="/" element={<Navigate to="/notebooks" replace />} />
+        <Route path="/notebooks" element={<NotebooksPage />} />
+        <Route path="/notebooks/:id" element={<NotebookDetailPage />} />
+        <Route path="*" element={<Navigate to="/notebooks" replace />} />
+      </Routes>
+    </div>
   );
 }
+
+export default App;
