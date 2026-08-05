@@ -1,30 +1,101 @@
-import { getDatabase } from './config/database';
-import { Notebook } from '../models/Notebook.model';
+import { getDatabase } from '../config/database';
+import { generateId, formatDate } from './utils';
 
-const db = getDatabase();
-const now = () => new Date().toISOString();
-
-export async function toggleFavorite(notebookId: string): Promise<Notebook> {
-  const current = db.prepare('SELECT * FROM notebooks WHERE id = ?').get(notebookId) as any;
-  if (!current) {
-    throw new Error('Notebook not found');
-  }
-  const newFavorite = current.isFavorite ? 0 : 1;
-  const updatedAt = now();
-  const updated = db.prepare(
-    'UPDATE notebooks SET isFavorite = ?, updatedAt = ? WHERE id = ?'
-  ).run(newFavorite, updatedAt, notebookId);
-  
-  const notebook = db.prepare('SELECT * FROM notebooks WHERE id = ?').get(notebookId) as Notebook;
-  return notebook;
+/**
+ * Normalize a tag: trim whitespace and convert to lowercase
+ */
+export function normalizeTag(tag: string): string {
+    return tag.trim().toLowerCase();
 }
 
-export async function getNotebooks(userId: string): Promise<Notebook[]> {
-  const notebooks = db.prepare('SELECT * FROM notebooks WHERE userId = ? ORDER BY isFavorite DESC, updatedAt DESC').all(userId) as Notebook[];
-  return notebooks;
+/**
+ * Add a tag to a notebook if not already present
+ */
+export async function addTag(notebookId: string, tag: string): Promise<void> {
+    const db = getDatabase();
+    const normalizedTag = normalizeTag(tag);
+
+    if (!normalizedTag) {
+        return; // Skip empty tags
+    }
+
+    const row = db.prepare('SELECT tags FROM notebooks WHERE id = ?').get(notebookId) as { tags: string | null } | undefined;
+    
+    if (!row) {
+        throw new Error(`Notebook not found: ${notebookId}`);
+    }
+
+    const currentTags: string[] = row.tags ? JSON.parse(row.tags) : [];
+    
+    if (!currentTags.includes(normalizedTag)) {
+        currentTags.push(normalizedTag);
+        const now = formatDate(new Date());
+        db.prepare('UPDATE notebooks SET tags = ?, updated_at = ? WHERE id = ?').run(
+            JSON.stringify(currentTags),
+            now,
+            notebookId
+        );
+    }
 }
 
-export async function getNotebookById(id: string): Promise<Notebook | null> {
-  const notebook = db.prepare('SELECT * FROM notebooks WHERE id = ?').get(id) as Notebook | undefined;
-  return notebook || null;
+/**
+ * Remove a tag from a notebook
+ */
+export async function removeTag(notebookId: string, tag: string): Promise<void> {
+    const db = getDatabase();
+    const normalizedTag = normalizeTag(tag);
+
+    const row = db.prepare('SELECT tags FROM notebooks WHERE id = ?').get(notebookId) as { tags: string | null } | undefined;
+    
+    if (!row) {
+        throw new Error(`Notebook not found: ${notebookId}`);
+    }
+
+    const currentTags: string[] = row.tags ? JSON.parse(row.tags) : [];
+    const filteredTags = currentTags.filter((t: string) => t !== normalizedTag);
+
+    if (filteredTags.length !== currentTags.length) {
+        const now = formatDate(new Date());
+        db.prepare('UPDATE notebooks SET tags = ?, updated_at = ? WHERE id = ?').run(
+            JSON.stringify(filteredTags),
+            now,
+            notebookId
+        );
+    }
+}
+
+/**
+ * Replace all tags on a notebook
+ */
+export async function setTags(notebookId: string, tags: string[]): Promise<void> {
+    const db = getDatabase();
+    
+    const normalizedTags = tags
+        .map(t => normalizeTag(t))
+        .filter((t): t is string => Boolean(t)); // Remove empty tags
+
+    const now = formatDate(new Date());
+    db.prepare('UPDATE notebooks SET tags = ?, updated_at = ? WHERE id = ?').run(
+        JSON.stringify(normalizedTags),
+        now,
+        notebookId
+    );
+}
+
+/**
+ * Get all tags for a notebook
+ */
+export async function getTags(notebookId: string): Promise<string[]> {
+    const db = getDatabase();
+    const row = db.prepare('SELECT tags FROM notebooks WHERE id = ?').get(notebookId) as { tags: string | null } | undefined;
+    
+    if (!row || !row.tags) {
+        return [];
+    }
+
+    try {
+        return JSON.parse(row.tags);
+    } catch {
+        return [];
+    }
 }

@@ -1,50 +1,99 @@
-import type { APIRoute } from "@/types";
-import { NotebookService } from "@/services/notebook.service";
-import { toggleFavorite } from "@/lib/notebooks";
-import { NotFoundError, BadRequestError, UnauthorizedError } from "@/lib/errors";
-import { logger } from "@/lib/logger";
-import { getCurrentUser } from "@/services/auth.service";
+import { Router } from 'express';
+import { addTag, removeTag, setTags, getTags } from '../lib/notebooks';
+import { getAuthUser } from '../middleware/auth';
+import { BadRequestError, NotFoundError } from '../lib/errors';
+
+const router = Router();
 
 /**
- * PATCH /api/notebooks/:id/favorite
- * Toggles the favorite status of a notebook.
+ * POST /api/notebooks/:id/tags
+ * Add a tag to a notebook
+ * Body: { tag: string }
  */
-export const patchFavorite: APIRoute = async (request, context) => {
-  try {
-    const user = getCurrentUser(request);
-    if (!user) {
-      throw new UnauthorizedError("You must be logged in to favorite a notebook");
+router.post('/:id/tags', async (req, res) => {
+    try {
+        const user = getAuthUser(req);
+        const { id } = req.params;
+        const { tag } = req.body;
+
+        if (!tag || typeof tag !== 'string') {
+            throw new BadRequestError('Tag is required and must be a string');
+        }
+
+        await addTag(id, tag);
+        const updatedTags = await getTags(id);
+
+        res.json({ success: true, tags: updatedTags });
+    } catch (error) {
+        if (error instanceof BadRequestError || error instanceof NotFoundError) {
+            res.status(error.statusCode).json({ error: error.message });
+        } else {
+            console.error('Error adding tag:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
     }
+});
 
-    const notebookId = context.params?.id;
-    if (!notebookId) {
-      throw new BadRequestError("Notebook ID is required");
+/**
+ * DELETE /api/notebooks/:id/tags/:tag
+ * Remove a tag from a notebook
+ */
+router.delete('/:id/tags/:tag', async (req, res) => {
+    try {
+        const user = getAuthUser(req);
+        const { id, tag } = req.params;
+
+        // Decode the tag from URL encoding
+        const decodedTag = decodeURIComponent(tag);
+
+        await removeTag(id, decodedTag);
+        const updatedTags = await getTags(id);
+
+        res.json({ success: true, tags: updatedTags });
+    } catch (error) {
+        if (error instanceof NotFoundError) {
+            res.status(error.statusCode).json({ error: error.message });
+        } else {
+            console.error('Error removing tag:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
     }
+});
 
-    // Verify notebook exists and user has access
-    const notebook = NotebookService.getNotebook(notebookId);
-    if (!notebook) {
-      throw new NotFoundError("Notebook not found");
+/**
+ * PUT /api/notebooks/:id/tags
+ * Replace all tags on a notebook
+ * Body: { tags: string[] }
+ */
+router.put('/:id/tags', async (req, res) => {
+    try {
+        const user = getAuthUser(req);
+        const { id } = req.params;
+        const { tags } = req.body;
+
+        if (!Array.isArray(tags)) {
+            throw new BadRequestError('Tags must be an array');
+        }
+
+        // Validate each tag is a string
+        for (const tag of tags) {
+            if (typeof tag !== 'string') {
+                throw new BadRequestError('All tags must be strings');
+            }
+        }
+
+        await setTags(id, tags);
+        const updatedTags = await getTags(id);
+
+        res.json({ success: true, tags: updatedTags });
+    } catch (error) {
+        if (error instanceof BadRequestError || error instanceof NotFoundError) {
+            res.status(error.statusCode).json({ error: error.message });
+        } else {
+            console.error('Error setting tags:', error);
+            res.status(500).json({ error: 'Internal server error' });
+        }
     }
+});
 
-    // Only owner or team members can favorite
-    const isOwner = notebook.ownerId === user.id;
-    const isTeamMember = notebook.teamId
-      ? NotebookService.isTeamMember(notebook.teamId, user.id)
-      : false;
-
-    if (!isOwner && !isTeamMember) {
-      throw new UnauthorizedError("You do not have access to this notebook");
-    }
-
-    const updated = await toggleFavorite(notebookId);
-
-    return {
-      status: 200,
-      body: { data: updated },
-    };
-  } catch (error) {
-    logger.error("PATCH /api/notebooks/:id/favorite failed", { error });
-    throw error;
-  }
-};
+export default router;
