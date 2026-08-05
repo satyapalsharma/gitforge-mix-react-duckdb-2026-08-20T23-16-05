@@ -1,288 +1,142 @@
-import { useState } from 'react';
-import type { Notebook } from '@/lib/notebooks';
+import React, { useState, useEffect, useCallback } from 'react';
+import { classNames } from '../lib/utils';
+import { Notebook } from '../models/Notebook.model';
 
 interface NotebookListProps {
   notebooks: Notebook[];
-  folders: Notebook[];
-  currentFolderId: string | null;
-  onNavigate: (notebookId: string) => void;
-  onRename: (notebookId: string, newTitle: string) => Promise<void>;
-  onArchive: (notebookId: string) => Promise<void>;
-  onUnarchive: (notebookId: string) => Promise<void>;
-  onDelete: (notebookId: string) => Promise<void>;
-  onCreateNotebook: (title: string) => Promise<void>;
-  onCreateFolder: (name: string) => Promise<void>;
-  isLoading?: boolean;
+  onNotebookUpdated?: (notebook: Notebook) => void;
+  onNotebookDeleted?: (id: string) => void;
+  onNotebookSelected?: (id: string) => void;
+  selectedNotebookId?: string;
 }
 
-function NotebookList({
-  notebooks,
-  folders,
-  currentFolderId,
-  onNavigate,
-  onRename,
-  onArchive,
-  onUnarchive,
-  onDelete,
-  onCreateNotebook,
-  onCreateFolder,
-  isLoading = false,
-}: NotebookListProps) {
-  const [newNotebookTitle, setNewNotebookTitle] = useState('');
-  const [newFolderName, setNewFolderName] = useState('');
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState('');
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+const StarIcon: React.FC<{ filled: boolean }> = ({ filled }) => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill={filled ? '#fbbf24' : 'none'}
+    stroke={filled ? '#fbbf24' : '#9ca3af'}
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="star-icon"
+  >
+    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+  </svg>
+);
 
-  const handleCreateNotebook = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newNotebookTitle.trim()) return;
-    setIsSubmitting(true);
+const NotebookList: React.FC<NotebookListProps> = ({
+  notebooks: initialNotebooks,
+  onNotebookUpdated,
+  onNotebookDeleted,
+  onNotebookSelected,
+  selectedNotebookId,
+}) => {
+  const [notebooks, setNotebooks] = useState<Notebook[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sorted = [...initialNotebooks].sort((a, b) => {
+      if (a.isFavorite !== b.isFavorite) {
+        return b.isFavorite ? 1 : -1;
+      }
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+    setNotebooks(sorted);
+  }, [initialNotebooks]);
+
+  const handleToggleFavorite = useCallback(async (e: React.MouseEvent, notebookId: string) => {
+    e.stopPropagation();
+    setLoading(true);
+    setError(null);
     try {
-      await onCreateNotebook(newNotebookTitle.trim());
-      setNewNotebookTitle('');
+      const response = await fetch(`/api/notebooks/${notebookId}/favorite`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to update favorite status: ${response.statusText}`);
+      }
+      const updatedNotebook: Notebook = await response.json();
+      setNotebooks((prev) => {
+        const updated = prev.map((nb) => (nb.id === notebookId ? updatedNotebook : nb));
+        return updated.sort((a, b) => {
+          if (a.isFavorite !== b.isFavorite) {
+            return b.isFavorite ? 1 : -1;
+          }
+          return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        });
+      });
+      onNotebookUpdated?.(updatedNotebook);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update favorite');
     } finally {
-      setIsSubmitting(false);
+      setLoading(false);
     }
-  };
+  }, [onNotebookUpdated]);
 
-  const handleCreateFolder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newFolderName.trim()) return;
-    setIsSubmitting(true);
-    try {
-      await onCreateFolder(newFolderName.trim());
-      setNewFolderName('');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const handleNotebookClick = useCallback((id: string) => {
+    onNotebookSelected?.(id);
+  }, [onNotebookSelected]);
 
-  const startRename = (id: string, currentTitle: string) => {
-    setRenamingId(id);
-    setRenameValue(currentTitle);
-  };
-
-  const submitRename = async (id: string) => {
-    if (!renameValue.trim()) {
-      setRenamingId(null);
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      await onRename(id, renameValue.trim());
-      setRenamingId(null);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    setIsSubmitting(true);
-    try {
-      await onDelete(id);
-      setDeleteConfirmId(null);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const formatDate = (date: Date) => {
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }).format(date);
-  };
-
-  if (isLoading) {
-    return <div className="loading-state">Loading notebooks...</div>;
+  if (notebooks.length === 0) {
+    return (
+      <div className="notebook-list-empty">
+        <p>No notebooks yet. Create your first notebook to get started.</p>
+      </div>
+    );
   }
 
   return (
-    <div>
-      {/* Create forms */}
-      <div className="notebooks-header">
-        <h1>Notebooks</h1>
-        <div className="notebooks-actions">
-          <form onSubmit={handleCreateNotebook} className="notebooks-actions">
-            <input
-              type="text"
-              className="inline-input"
-              placeholder="New notebook title..."
-              value={newNotebookTitle}
-              onChange={(e) => setNewNotebookTitle(e.target.value)}
-              disabled={isSubmitting}
-            />
-            <button type="submit" className="btn btn-primary" disabled={isSubmitting || !newNotebookTitle.trim()}>
-              + Notebook
-            </button>
-          </form>
-          <form onSubmit={handleCreateFolder} className="notebooks-actions">
-            <input
-              type="text"
-              className="inline-input"
-              placeholder="New folder name..."
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              disabled={isSubmitting}
-            />
-            <button type="submit" className="btn btn-secondary" disabled={isSubmitting || !newFolderName.trim()}>
-              + Folder
-            </button>
-          </form>
-        </div>
-      </div>
-
-      {/* Folders section */}
-      {folders.length > 0 && (
-        <>
-          <h2 className="section-title">Folders</h2>
-          <ul className="notebook-list">
-            {folders.map((folder) => (
-              <li key={folder.id} className="notebook-item is-folder">
-                <div className="notebook-info" onClick={() => onNavigate(folder.id)} style={{ cursor: 'pointer' }}>
-                  {renamingId === folder.id ? (
-                    <input
-                      type="text"
-                      className="inline-input"
-                      value={renameValue}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      onBlur={() => submitRename(folder.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') submitRename(folder.id);
-                        if (e.key === 'Escape') setRenamingId(null);
-                      }}
-                      autoFocus
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  ) : (
-                    <>
-                      <div className="notebook-title">📁 {folder.title}</div>
-                      <div className="notebook-meta">Updated {formatDate(folder.updatedAt)}</div>
-                    </>
-                  )}
-                </div>
-                <div className="notebook-actions">
-                  <button
-                    className="btn btn-ghost"
-                    title="Rename"
-                    onClick={() => startRename(folder.id, folder.title)}
-                    disabled={renamingId !== null || isSubmitting}
-                  >
-                    ✏️
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    title={folder.isArchived ? 'Unarchive' : 'Archive'}
-                    onClick={() => folder.isArchived ? onUnarchive(folder.id) : onArchive(folder.id)}
-                    disabled={isSubmitting}
-                  >
-                    {folder.isArchived ? '📤' : '📥'}
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    title="Delete"
-                    onClick={() => setDeleteConfirmId(folder.id)}
-                    disabled={isSubmitting}
-                  >
-                    🗑️
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {/* Notebooks section */}
-      {notebooks.length > 0 && (
-        <>
-          <h2 className="section-title">Notebooks</h2>
-          <ul className="notebook-list">
-            {notebooks.map((notebook) => (
-              <li key={notebook.id} className={`notebook-item ${notebook.isArchived ? 'is-archived' : ''}`}>
-                <div className="notebook-info" onClick={() => onNavigate(notebook.id)} style={{ cursor: 'pointer' }}>
-                  {renamingId === notebook.id ? (
-                    <input
-                      type="text"
-                      className="inline-input"
-                      value={renameValue}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      onBlur={() => submitRename(notebook.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') submitRename(notebook.id);
-                        if (e.key === 'Escape') setRenamingId(null);
-                      }}
-                      autoFocus
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  ) : (
-                    <>
-                      <div className="notebook-title">{notebook.title}</div>
-                      <div className="notebook-meta">Updated {formatDate(notebook.updatedAt)}</div>
-                    </>
-                  )}
-                </div>
-                <div className="notebook-actions">
-                  <button
-                    className="btn btn-ghost"
-                    title="Rename"
-                    onClick={() => startRename(notebook.id, notebook.title)}
-                    disabled={renamingId !== null || isSubmitting}
-                  >
-                    ✏️
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    title={notebook.isArchived ? 'Unarchive' : 'Archive'}
-                    onClick={() => notebook.isArchived ? onUnarchive(notebook.id) : onArchive(notebook.id)}
-                    disabled={isSubmitting}
-                  >
-                    {notebook.isArchived ? '📤' : '📥'}
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    title="Delete"
-                    onClick={() => setDeleteConfirmId(notebook.id)}
-                    disabled={isSubmitting}
-                  >
-                    🗑️
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {/* Empty state */}
-      {folders.length === 0 && notebooks.length === 0 && (
-        <div className="empty-state">No notebooks yet. Create one above to get started.</div>
-      )}
-
-      {/* Delete confirmation dialog */}
-      {deleteConfirmId && (
-        <div className="modal-overlay" onClick={() => setDeleteConfirmId(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2>Delete Notebook</h2>
-            <p style={{ marginBottom: '1rem', color: '#6b7280' }}>
-              Are you sure you want to delete this notebook? This action cannot be undone.
-            </p>
-            <div className="modal-actions">
-              <button className="btn btn-secondary" onClick={() => setDeleteConfirmId(null)} disabled={isSubmitting}>
-                Cancel
-              </button>
-              <button className="btn btn-danger" onClick={() => handleDelete(deleteConfirmId)} disabled={isSubmitting}>
-                Delete
-              </button>
+    <div className="notebook-list-container">
+      {error && <div className="notebook-list-error">{error}</div>}
+      <ul className="notebook-list">
+        {notebooks.map((notebook) => (
+          <li
+            key={notebook.id}
+            className={classNames(
+              'notebook-list-item',
+              selectedNotebookId === notebook.id && 'notebook-list-item--selected'
+            )}
+            onClick={() => handleNotebookClick(notebook.id)}
+          >
+            <div className="notebook-list-item-content">
+              <div className="notebook-list-item-header">
+                <h3 className="notebook-list-item-title">{notebook.title}</h3>
+                <button
+                  className="notebook-list-item-favorite"
+                  onClick={(e) => handleToggleFavorite(e, notebook.id)}
+                  disabled={loading}
+                  aria-label={notebook.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                  title={notebook.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                >
+                  <StarIcon filled={notebook.isFavorite} />
+                </button>
+              </div>
+              {notebook.description && (
+                <p className="notebook-list-item-description">{notebook.description}</p>
+              )}
+              <div className="notebook-list-item-meta">
+                <span className="notebook-list-item-date">
+                  Updated {new Date(notebook.updatedAt).toLocaleDateString()}
+                </span>
+                <span className={classNames(
+                  'notebook-list-item-visibility',
+                  `notebook-list-item-visibility--${notebook.visibility}`
+                )}>
+                  {notebook.visibility}
+                </span>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
-}
+};
 
 export default NotebookList;

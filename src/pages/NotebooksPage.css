@@ -1,0 +1,33 @@
+.notebooks-page {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.notebooks-page-header {
+  margin-bottom: 24px;
+}
+
+.notebooks-page-header h1 {
+  font-size: 24px;
+  font-weight: 700;
+  color: #111827;
+  margin: 0;
+}
+
+.notebooks-page-loading,
+.notebooks-page-error {
+  padding: 24px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.notebooks-page-loading {
+  color: #6b7280;
+}
+
+.notebooks-page-error {
+  color: #dc2626;
+  background-color: #fee2e2;
+  border-radius: 8px;
+}
