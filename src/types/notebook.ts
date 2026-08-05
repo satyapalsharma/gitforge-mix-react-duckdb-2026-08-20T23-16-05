@@ -7,6 +7,7 @@ export interface Notebook {
   visibility: NotebookVisibility;
   ownerId: string;
   teamId?: string;
+  tags?: string[];
   createdAt: Date;
   updatedAt: Date;
   cells: Cell[];
@@ -29,10 +30,12 @@ export interface NotebookCreateInput {
   description?: string;
   visibility: NotebookVisibility;
   teamId?: string;
+  tags?: string[];
 }
 
 export interface NotebookUpdateInput {
   title?: string;
   description?: string;
   visibility?: NotebookVisibility;
+  tags?: string[];
 }
