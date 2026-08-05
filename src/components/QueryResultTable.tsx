@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useMemo } from "react";
 import { QueryResult } from "../types/query";
 import { exportToJSON } from "../utils/export";
 
@@ -10,9 +10,32 @@ const QueryResultTable: React.FC<QueryResultTableProps> = ({ result }) => {
   const { columns, rows, rowCount, executionTimeMs } = result;
   const hasResults = rowCount > 0 && rows.length > 0;
 
+  const [selectedColumn, setSelectedColumn] = useState<string>(columns[0] || "");
+  const [filterText, setFilterText] = useState<string>("");
+
+  const filteredRows = useMemo(() => {
+    if (!filterText.trim()) {
+      return rows;
+    }
+    const lowerFilter = filterText.toLowerCase();
+    return rows.filter((row) => {
+      const cellValue = row[selectedColumn];
+      if (cellValue === undefined || cellValue === null) {
+        return false;
+      }
+      return String(cellValue).toLowerCase().includes(lowerFilter);
+    });
+  }, [rows, selectedColumn, filterText]);
+
+  const isFiltered = filterText.trim().length > 0;
+
+  const handleClear = () => {
+    setFilterText("");
+  };
+
   const handleDownloadJSON = () => {
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    exportToJSON(rows, `query_results_${timestamp}`);
+    exportToJSON(filteredRows, `query_results_${timestamp}`);
   };
 
   return (
@@ -20,11 +43,11 @@ const QueryResultTable: React.FC<QueryResultTableProps> = ({ result }) => {
       <div className="query-result-header">
         <div className="query-result-meta">
           <span className="query-result-count">
-            {rowCount} row{rowCount !== 1 ? "s" : ""}
+            {isFiltered
+              ? `${filteredRows.length} of ${rowCount} row${rowCount !== 1 ? "s" : ""}`
+              : `${rowCount} row${rowCount !== 1 ? "s" : ""}`}
           </span>
-          <span className="query-result-time">
-            {executionTimeMs}ms
-          </span>
+          <span className="query-result-time">{executionTimeMs}ms</span>
         </div>
         <button
           className="download-json-button"
@@ -37,30 +60,67 @@ const QueryResultTable: React.FC<QueryResultTableProps> = ({ result }) => {
       </div>
 
       {hasResults ? (
-        <div className="table-wrapper">
-          <table className="result-table">
-            <thead>
-              <tr>
-                {columns.map((col) => (
-                  <th key={col}>{col}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
+        <>
+          <div className="filter-bar">
+            <select
+              className="filter-column-select"
+              value={selectedColumn}
+              onChange={(e) => setSelectedColumn(e.target.value)}
+            >
+              {columns.map((col) => (
+                <option key={col} value={col}>
+                  {col}
+                </option>
+              ))}
+            </select>
+            <input
+              className="filter-text-input"
+              type="text"
+              placeholder="Filter value..."
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+            />
+            <button
+              className="filter-apply-button"
+              onClick={() => {}}
+              disabled={!filterText.trim()}
+            >
+              Filter
+            </button>
+            <button
+              className="filter-clear-button"
+              onClick={handleClear}
+              disabled={!isFiltered}
+            >
+              Clear
+            </button>
+          </div>
+
+          <div className="table-wrapper">
+            <table className="result-table">
+              <thead>
+                <tr>
                   {columns.map((col) => (
-                    <td key={`${rowIndex}-${col}`}>
-                      {row[col] !== undefined && row[col] !== null
-                        ? String(row[col])
-                        : "NULL"}
-                    </td>
+                    <th key={col}>{col}</th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {filteredRows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {columns.map((col) => (
+                      <td key={`${rowIndex}-${col}`}>
+                        {row[col] !== undefined && row[col] !== null
+                          ? String(row[col])
+                          : "NULL"}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : (
         <div className="no-results">No results returned</div>
       )}
@@ -116,6 +176,86 @@ const QueryResultTable: React.FC<QueryResultTableProps> = ({ result }) => {
 
         .download-json-button:disabled {
           background: #9ca3af;
+          cursor: not-allowed;
+          opacity: 0.7;
+        }
+
+        .filter-bar {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 10px 16px;
+          background: #f3f4f6;
+          border-bottom: 1px solid #e5e7eb;
+        }
+
+        .filter-column-select {
+          padding: 6px 10px;
+          font-size: 13px;
+          border: 1px solid #d1d5db;
+          border-radius: 6px;
+          background: #ffffff;
+          color: #374151;
+          cursor: pointer;
+          min-width: 140px;
+        }
+
+        .filter-text-input {
+          flex: 1;
+          padding: 6px 10px;
+          font-size: 13px;
+          border: 1px solid #d1d5db;
+          border-radius: 6px;
+          background: #ffffff;
+          color: #374151;
+          outline: none;
+          transition: border-color 0.15s ease;
+        }
+
+        .filter-text-input:focus {
+          border-color: #2563eb;
+        }
+
+        .filter-apply-button {
+          padding: 6px 14px;
+          font-size: 13px;
+          font-weight: 500;
+          color: #ffffff;
+          background: #2563eb;
+          border: none;
+          border-radius: 6px;
+          cursor: pointer;
+          transition: background 0.15s ease;
+        }
+
+        .filter-apply-button:hover:not(:disabled) {
+          background: #1d4ed8;
+        }
+
+        .filter-apply-button:disabled {
+          background: #9ca3af;
+          cursor: not-allowed;
+          opacity: 0.7;
+        }
+
+        .filter-clear-button {
+          padding: 6px 14px;
+          font-size: 13px;
+          font-weight: 500;
+          color: #374151;
+          background: #ffffff;
+          border: 1px solid #d1d5db;
+          border-radius: 6px;
+          cursor: pointer;
+          transition: background 0.15s ease;
+        }
+
+        .filter-clear-button:hover:not(:disabled) {
+          background: #f9fafb;
+        }
+
+        .filter-clear-button:disabled {
+          color: #9ca3af;
           cursor: not-allowed;
           opacity: 0.7;
         }
