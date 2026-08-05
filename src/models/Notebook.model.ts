@@ -85,6 +85,45 @@ export class NotebookModel extends BaseModel<Notebook> {
     return deleted;
   }
 
+  duplicate(id: string, newOwnerId: string): Notebook | undefined {
+    const notebook = this.notebooks.get(id);
+    if (!notebook) return undefined;
+
+    const now = new Date();
+    const newId = generateId();
+
+    const newNotebook: Notebook = {
+      ...notebook,
+      id: newId,
+      title: `${notebook.title} (Copy)`,
+      ownerId: newOwnerId,
+      createdAt: now,
+      updatedAt: now,
+      cells: [],
+    };
+
+    this.notebooks.set(newId, newNotebook);
+
+    const originalCells = Array.from(this.cells.values())
+      .filter((cell) => cell.notebookId === id)
+      .sort((a, b) => a.position - b.position);
+
+    originalCells.forEach((cell, index) => {
+      const newCell: Cell = {
+        ...cell,
+        id: generateId(),
+        notebookId: newId,
+        position: index,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.cells.set(newCell.id, newCell);
+    });
+
+    logger.info("Notebook duplicated", { originalId: id, newId });
+    return newNotebook;
+  }
+
   addCell(notebookId: string, cell: Omit<Cell, "id" | "notebookId" | "createdAt" | "updatedAt">): Cell {
     const notebook = this.notebooks.get(notebookId);
     if (!notebook) {

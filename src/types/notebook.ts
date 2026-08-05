@@ -8,6 +8,9 @@ export interface Notebook {
   ownerId: string;
   teamId?: string;
   tags?: string[];
+  isFavorite?: boolean;
+  parentFolderId?: string;
+  content?: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;
   cells: Cell[];
@@ -31,6 +34,9 @@ export interface NotebookCreateInput {
   visibility: NotebookVisibility;
   teamId?: string;
   tags?: string[];
+  isFavorite?: boolean;
+  parentFolderId?: string;
+  content?: Record<string, unknown>;
 }
 
 export interface NotebookUpdateInput {
@@ -38,4 +44,7 @@ export interface NotebookUpdateInput {
   description?: string;
   visibility?: NotebookVisibility;
   tags?: string[];
+  isFavorite?: boolean;
+  parentFolderId?: string;
+  content?: Record<string, unknown>;
 }
