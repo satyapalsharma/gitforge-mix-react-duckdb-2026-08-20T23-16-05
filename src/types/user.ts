@@ -2,7 +2,9 @@ export interface User {
   id: string;
   email: string;
   name: string;
-  avatarUrl?: string;
+  displayName: string;
+  avatar: string;
+  bio: string;
   createdAt: Date;
   updatedAt: Date;
 }
