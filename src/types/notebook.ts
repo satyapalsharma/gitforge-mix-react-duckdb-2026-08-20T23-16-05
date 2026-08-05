@@ -14,6 +14,7 @@ export interface Notebook {
   createdAt: Date;
   updatedAt: Date;
   cells: Cell[];
+  sections: NotebookSection[];
 }
 
 export type CellType = "sql" | "markdown" | "chart" | "text";
@@ -21,9 +22,20 @@ export type CellType = "sql" | "markdown" | "chart" | "text";
 export interface Cell {
   id: string;
   notebookId: string;
+  sectionId?: string;
   type: CellType;
   content: string;
   position: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NotebookSection {
+  id: string;
+  notebookId: string;
+  name: string;
+  position: number;
+  isCollapsed: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -47,4 +59,18 @@ export interface NotebookUpdateInput {
   isFavorite?: boolean;
   parentFolderId?: string;
   content?: Record<string, unknown>;
+}
+
+export interface CreateSectionInput {
+  notebookId: string;
+  name: string;
+  position?: number;
+}
+
+export interface UpdateSectionInput {
+  sectionId: string;
+  notebookId: string;
+  name?: string;
+  position?: number;
+  isCollapsed?: boolean;
 }
