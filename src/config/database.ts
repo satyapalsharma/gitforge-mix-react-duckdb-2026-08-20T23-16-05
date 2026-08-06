@@ -36,6 +36,7 @@ function initializeSchema(db: Database): void {
       visibility VARCHAR NOT NULL DEFAULT 'private',
       owner_id VARCHAR NOT NULL,
       team_id VARCHAR,
+      share_token VARCHAR,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`,
