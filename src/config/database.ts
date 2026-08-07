@@ -131,4 +131,51 @@ function initializeSchema(db: Database): void {
       }
     }
   );
+
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS notebook_invites (
+      id VARCHAR PRIMARY KEY,
+      notebook_id VARCHAR NOT NULL,
+      inviter_id VARCHAR NOT NULL,
+      invitee_email VARCHAR NOT NULL,
+      invitee_id VARCHAR,
+      role VARCHAR NOT NULL DEFAULT 'viewer',
+      status VARCHAR NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+    )`,
+    (err) => {
+      if (err) {
+        logger.error("Failed to create notebook_invites table", err);
+      }
+    }
+  );
+
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_invites_notebook ON notebook_invites(notebook_id)`,
+    (err) => {
+      if (err) {
+        logger.error("Failed to create invites notebook index", err);
+      }
+    }
+  );
+
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_invites_invitee_email ON notebook_invites(invitee_email)`,
+    (err) => {
+      if (err) {
+        logger.error("Failed to create invites invitee email index", err);
+      }
+    }
+  );
+
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_invites_status ON notebook_invites(status)`,
+    (err) => {
+      if (err) {
+        logger.error("Failed to create invites status index", err);
+      }
+    }
+  );
 }
