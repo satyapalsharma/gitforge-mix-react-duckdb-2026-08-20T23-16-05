@@ -11,6 +11,7 @@ export interface Notebook {
   isFavorite?: boolean;
   parentFolderId?: string;
   content?: Record<string, unknown>;
+  shareToken?: string;
   createdAt: Date;
   updatedAt: Date;
   cells: Cell[];
