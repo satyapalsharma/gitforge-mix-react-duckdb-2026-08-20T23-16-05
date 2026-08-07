@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { NotebookCreateInput, NotebookUpdateInput } from "@/types/notebook";
 import type { TeamCreateInput } from "@/types/team";
 import type { QueryExecutionRequest } from "@/types/query";
+import type { SendInviteInput, InviteResponseInput } from "@/types/invite";
 
 export const emailSchema = z.string().email();
 
@@ -33,4 +34,14 @@ export const queryExecutionSchema: z.ZodType<QueryExecutionRequest> = z.object({
   sql: z.string().min(1),
   databaseId: z.string().uuid().optional(),
   parameters: z.record(z.unknown()).optional(),
+});
+
+export const sendInviteSchema: z.ZodType<SendInviteInput> = z.object({
+  notebookId: z.string().min(1),
+  inviteeEmail: z.string().email(),
+  role: z.enum(["viewer", "editor"]),
+});
+
+export const inviteResponseSchema: z.ZodType<InviteResponseInput> = z.object({
+  accept: z.boolean(),
 });
