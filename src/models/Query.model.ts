@@ -3,6 +3,7 @@ import { BaseModel } from "@/models/BaseModel";
 import { generateId, formatDate } from "@/lib/utils";
 import { logger } from "@/lib/logger";
 import { getDatabase } from "@/config/database";
+import { parseSqlError } from "@/lib/sql-error-parser";
 
 export class QueryModel extends BaseModel<QueryHistoryEntry> {
   protected tableName = "query_history";
@@ -23,7 +24,8 @@ export class QueryModel extends BaseModel<QueryHistoryEntry> {
 
         if (err) {
           logger.error("Query execution failed", { sql: request.sql, error: err.message });
-          reject(new Error(err.message));
+          const parsed = parseSqlError(err.message);
+          reject(new Error(parsed.message));
           return;
         }
 
