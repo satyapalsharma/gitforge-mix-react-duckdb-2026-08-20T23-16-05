@@ -5,6 +5,13 @@ export interface QueryResult {
   executionTimeMs: number;
 }
 
+export interface SqlErrorPosition {
+  line: number;
+  column: number;
+  /** 0-based character offset in the SQL string */
+  offset: number;
+}
+
 export interface QueryHistoryEntry {
   id: string;
   notebookId: string;
@@ -13,6 +20,7 @@ export interface QueryHistoryEntry {
   sql: string;
   result?: QueryResult;
   error?: string;
+  errorPosition?: SqlErrorPosition;
   executedAt: Date;
 }
 
