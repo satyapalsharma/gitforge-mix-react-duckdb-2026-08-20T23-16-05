@@ -2,12 +2,14 @@ import type { Notebook, NotebookCreateInput, NotebookUpdateInput, Cell } from "@
 import { BaseModel } from "@/models/BaseModel";
 import { generateId, formatDate } from "@/lib/utils";
 import { logger } from "@/lib/logger";
+import { NotebookSectionModel } from "@/models/NotebookSection.model";
 
 export class NotebookModel extends BaseModel<Notebook> {
   protected tableName = "notebooks";
 
   private notebooks: Map<string, Notebook> = new Map();
   private cells: Map<string, Cell> = new Map();
+  private sectionModel = new NotebookSectionModel();
 
   constructor() {
     super();
@@ -26,9 +28,11 @@ export class NotebookModel extends BaseModel<Notebook> {
       createdAt: now,
       updatedAt: now,
       cells: [],
+      sections: [],
     };
 
     this.notebooks.set(notebook.id, notebook);
+    this.persist(notebook);
     logger.info("Notebook created", { notebookId: notebook.id, title: notebook.title });
     return notebook;
   }
@@ -41,9 +45,12 @@ export class NotebookModel extends BaseModel<Notebook> {
       .filter((cell) => cell.notebookId === id)
       .sort((a, b) => a.position - b.position);
 
+    const sections = this.sectionModel.findByNotebook(id);
+
     return {
       ...notebook,
       cells: notebookCells,
+      sections,
     };
   }
 
@@ -54,7 +61,8 @@ export class NotebookModel extends BaseModel<Notebook> {
         const notebookCells = Array.from(this.cells.values())
           .filter((cell) => cell.notebookId === nb.id)
           .sort((a, b) => a.position - b.position);
-        return { ...nb, cells: notebookCells };
+        const sections = this.sectionModel.findByNotebook(nb.id);
+        return { ...nb, cells: notebookCells, sections };
       });
   }
 
@@ -69,6 +77,7 @@ export class NotebookModel extends BaseModel<Notebook> {
     };
 
     this.notebooks.set(id, updated);
+    this.persist(updated);
     logger.info("Notebook updated", { notebookId: id });
     return updated;
   }
@@ -80,6 +89,11 @@ export class NotebookModel extends BaseModel<Notebook> {
         (cellId) => this.cells.get(cellId)?.notebookId === id
       );
       cellsToDelete.forEach((cellId) => this.cells.delete(cellId));
+
+      const sectionsToDelete = this.sectionModel.findByNotebook(id);
+      sectionsToDelete.forEach((s) => this.sectionModel.delete(s.id, id));
+
+      this.removePersisted(id);
       logger.info("Notebook deleted", { notebookId: id });
     }
     return deleted;
@@ -100,9 +114,11 @@ export class NotebookModel extends BaseModel<Notebook> {
       createdAt: now,
       updatedAt: now,
       cells: [],
+      sections: [],
     };
 
     this.notebooks.set(newId, newNotebook);
+    this.persist(newNotebook);
 
     const originalCells = Array.from(this.cells.values())
       .filter((cell) => cell.notebookId === id)
@@ -113,12 +129,17 @@ export class NotebookModel extends BaseModel<Notebook> {
         ...cell,
         id: generateId(),
         notebookId: newId,
+        sectionId: cell.sectionId ? undefined : undefined,
         position: index,
         createdAt: now,
         updatedAt: now,
       };
       this.cells.set(newCell.id, newCell);
+      this.persistCell(newCell);
     });
+
+    const newSections = this.sectionModel.duplicateForNotebook(id, newId);
+    newNotebook.sections = newSections;
 
     logger.info("Notebook duplicated", { originalId: id, newId });
     return newNotebook;
@@ -140,6 +161,7 @@ export class NotebookModel extends BaseModel<Notebook> {
     };
 
     this.cells.set(newCell.id, newCell);
+    this.persistCell(newCell);
     logger.info("Cell added", { cellId: newCell.id, notebookId });
     return newCell;
   }
@@ -155,6 +177,7 @@ export class NotebookModel extends BaseModel<Notebook> {
     };
 
     this.cells.set(cellId, updated);
+    this.persistCell(updated);
     logger.info("Cell updated", { cellId, notebookId });
     return updated;
   }
@@ -165,9 +188,68 @@ export class NotebookModel extends BaseModel<Notebook> {
 
     const deleted = this.cells.delete(cellId);
     if (deleted) {
+      try {
+        const db = getDatabase();
+        db.run(`DELETE FROM cells WHERE id = ?`, [cellId]);
+      } catch (error) {
+        logger.error("Failed to delete cell from DB", error);
+      }
       logger.info("Cell deleted", { cellId, notebookId });
     }
     return deleted;
+  }
+
+  private persist(notebook: Notebook): void {
+    try {
+      const db = getDatabase();
+      db.run(
+        `INSERT OR REPLACE INTO notebooks (id, title, description, visibility, owner_id, team_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          notebook.id,
+          notebook.title,
+          notebook.description ?? null,
+          notebook.visibility,
+          notebook.ownerId,
+          notebook.teamId ?? null,
+          formatDate(notebook.createdAt),
+          formatDate(notebook.updatedAt),
+        ]
+      );
+    } catch (error) {
+      logger.error("Failed to persist notebook", error);
+    }
+  }
+
+  private persistCell(cell: Cell): void {
+    try {
+      const db = getDatabase();
+      db.run(
+        `INSERT OR REPLACE INTO cells (id, notebook_id, section_id, type, content, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          cell.id,
+          cell.notebookId,
+          cell.sectionId ?? null,
+          cell.type,
+          cell.content,
+          cell.position,
+          formatDate(cell.createdAt),
+          formatDate(cell.updatedAt),
+        ]
+      );
+    } catch (error) {
+      logger.error("Failed to persist cell", error);
+    }
+  }
+
+  private removePersisted(notebookId: string): void {
+    try {
+      const db = getDatabase();
+      db.run(`DELETE FROM notebooks WHERE id = ?`, [notebookId]);
+    } catch (error) {
+      logger.error("Failed to remove persisted notebook", error);
+    }
   }
 
   toJSON(): Notebook {
