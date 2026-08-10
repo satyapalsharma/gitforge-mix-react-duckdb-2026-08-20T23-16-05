@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
+import SqlEditor from "@/components/SqlEditor";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
   useEffect(() => {
@@ -16,6 +17,8 @@ const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, on
   );
 };
 
+type CellErrorMap = Record<string, string>;
+
 const NotebookDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -27,10 +30,14 @@ const NotebookDetailPage: React.FC = () => {
     fetchNotebook,
     duplicateNotebook,
     clearError,
+    executeCell,
   } = useNotebookStore();
 
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [cellErrors, setCellErrors] = useState<CellErrorMap>({});
+  const [editingCellId, setEditingCellId] = useState<string | null>(null);
+  const [cellSql, setCellSql] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (id) {
@@ -61,6 +68,51 @@ const NotebookDetailPage: React.FC = () => {
       setIsDuplicating(false);
     }
   }, [id, user, duplicateNotebook, navigate]);
+
+  const handleExecuteCell = useCallback(
+    async (cellId: string) => {
+      if (!id || !user) return;
+      const sql = cellSql[cellId] ?? currentNotebook?.cells.find((c) => c.id === cellId)?.content ?? "";
+      try {
+        await executeCell(id, cellId, sql, user.id);
+        setCellErrors((prev) => {
+          const next = { ...prev };
+          delete next[cellId];
+          return next;
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to execute query";
+        setCellErrors((prev) => ({ ...prev, [cellId]: message }));
+      }
+    },
+    [id, user, executeCell, cellSql, currentNotebook]
+  );
+
+  const handleCellChange = useCallback((cellId: string, content: string) => {
+    setCellSql((prev) => ({ ...prev, [cellId]: content }));
+    setCellErrors((prev) => {
+      if (prev[cellId]) {
+        const next = { ...prev };
+        delete next[cellId];
+        return next;
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleCellEditStart = useCallback((cellId: string, content: string) => {
+    setEditingCellId(cellId);
+    setCellSql((prev) => {
+      if (!(cellId in prev)) {
+        return { ...prev, [cellId]: content };
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleCellEditStop = useCallback(() => {
+    setEditingCellId(null);
+  }, []);
 
   if (!currentNotebook && !isLoading) {
     return (
@@ -114,17 +166,34 @@ const NotebookDetailPage: React.FC = () => {
         ) : (
           <div style={styles.cellsContainer}>
             {currentNotebook?.cells && currentNotebook.cells.length > 0 ? (
-              currentNotebook.cells.map((cell) => (
-                <div key={cell.id} style={styles.cell}>
-                  <div style={styles.cellHeader}>
-                    <span style={styles.cellType}>{cell.type}</span>
-                    <span style={styles.cellPosition}>Position: {cell.position}</span>
+              currentNotebook.cells.map((cell) => {
+                const isSqlCell = cell.type === "sql";
+                const isEditing = editingCellId === cell.id;
+                const currentSql = cellSql[cell.id] ?? cell.content;
+                const cellError = cellErrors[cell.id];
+
+                return (
+                  <div key={cell.id} style={styles.cell}>
+                    <div style={styles.cellHeader}>
+                      <span style={styles.cellType}>{cell.type}</span>
+                      <span style={styles.cellPosition}>Position: {cell.position}</span>
+                    </div>
+                    <div style={styles.cellContent}>
+                      {isSqlCell && isOwner ? (
+                        <SqlEditor
+                          sql={currentSql}
+                          onChange={(val) => handleCellChange(cell.id, val)}
+                          onExecute={() => handleExecuteCell(cell.id)}
+                          error={cellError ?? null}
+                          placeholder="Enter SQL query..."
+                        />
+                      ) : (
+                        <pre style={styles.cellPre}>{cell.content}</pre>
+                      )}
+                    </div>
                   </div>
-                  <div style={styles.cellContent}>
-                    <pre style={styles.cellPre}>{cell.content}</pre>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div style={styles.emptyState}>
                 <p>This notebook has no cells yet.</p>
@@ -232,10 +301,11 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#9ca3af",
   },
   cellContent: {
-    padding: "16px",
+    padding: "0",
   },
   cellPre: {
     margin: 0,
+    padding: "16px",
     fontSize: "14px",
     lineHeight: 1.6,
     color: "#374151",
