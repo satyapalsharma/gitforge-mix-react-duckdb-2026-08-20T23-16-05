@@ -192,12 +192,18 @@ export const useNotebookStore = create<NotebookState>((set, get) => ({
         set((state) => {
           const notebooks = state.notebooks.map((nb) => {
             if (nb.id === notebookId) {
-              return { ...nb, cells: nb.cells.filter((c) => c.id !== cellId) };
+              return {
+                ...nb,
+                cells: nb.cells.filter((c) => c.id !== cellId),
+              };
             }
             return nb;
           });
           const currentNotebook = state.currentNotebook?.id === notebookId
-            ? { ...state.currentNotebook, cells: state.currentNotebook.cells.filter((c) => c.id !== cellId) }
+            ? {
+                ...state.currentNotebook,
+                cells: state.currentNotebook.cells.filter((c) => c.id !== cellId),
+              }
             : state.currentNotebook;
           return { notebooks, currentNotebook, isLoading: false };
         });
