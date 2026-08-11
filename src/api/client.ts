@@ -1,54 +1,85 @@
 const API_BASE = '/api';
 
 function getAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('auth_token');
+  if (typeof window !== 'undefined') {
+    return localStorage.getItem('auth_token');
+  }
+  return null;
 }
 
-async function request<T>(
-  endpoint: string,
-  options: RequestInit = {}
-): Promise<T> {
+async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const token = getAuthToken();
   const url = `${API_BASE}${endpoint}`;
-
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string> || {}),
   };
-
+  
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
   const response = await fetch(url, {
     ...options,
-    headers,
+    headers: {
+      ...headers,
+      ...options?.headers,
+    },
   });
 
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    throw new Error(error.error || `HTTP ${response.status}`);
-  }
+  const error = await response.json().catch(() => ({ error: 'Request failed' }));
 
-  if (response.status === 204) {
-    return undefined as T;
+  if (!response.ok) {
+    throw new Error(error.error || `Request failed with status ${response.status}`);
   }
 
   return response.json();
 }
 
 export const api = {
-  get: <T>(endpoint: string) => request<T>(endpoint, { method: 'GET' }),
-  post: <T>(endpoint: string, data?: unknown) =>
-    request<T>(endpoint, {
+  // Notebooks
+  getNotebooks: () => request<any[]>('/notebooks'),
+  getNotebook: (id: string) => request<any>(`/notebooks/${id}`),
+  createNotebook: (data: any) =>
+    request<any>('/notebooks', {
       method: 'POST',
-      body: data ? JSON.stringify(data) : undefined,
+      body: JSON.stringify(data),
     }),
-  put: <T>(endpoint: string, data?: unknown) =>
-    request<T>(endpoint, {
-      method: 'PUT',
-      body: data ? JSON.stringify(data) : undefined,
+  updateNotebook: (id: string, data: any) =>
+    request<any>(`/notebooks/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
     }),
-  delete: <T>(endpoint: string) => request<T>(endpoint, { method: 'DELETE' }),
+  deleteNotebook: (id: string) =>
+    request<void>(`/notebooks/${id}`, { method: 'DELETE' }),
+
+  // Query execution
+  executeQuery: (notebookId: string, query: string) =>
+    request<any>(`/notebooks/${notebookId}/query`, {
+      method: 'POST',
+      body: JSON.stringify({ query }),
+    }),
+
+  // Query history
+  getQueryHistory: (notebookId: string, limit?: number) =>
+    request<any[]>(`/notebooks/${notebookId}/query-history?limit=${limit || 100}`),
+  
+  saveQueryHistory: (notebookId: string, queryText: string, resultReference?: string) =>
+    request<any>(`/notebooks/${notebookId}/query-history`, {
+      method: 'POST',
+      body: JSON.stringify({ queryText, resultReference }),
+    }),
+  
+  clearQueryHistory: (notebookId: string) =>
+    request<void>(`/notebooks/${notebookId}/query-history`, { method: 'DELETE' }),
+
+  // Profile
+  getProfile: () => request<any>('/profile'),
+  updateProfile: (data: any) =>
+    request<any>('/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+  // Stats
+  getStats: () => request<any>('/stats'),
 };

@@ -1,134 +1,91 @@
-import Database from "duckdb";
-import { logger } from "@/lib/logger";
-import { env } from "@/config/env";
+import Database from 'better-sqlite3';
+import { app } from 'electron';
 
 let dbInstance: Database | null = null;
 
 export function getDatabase(): Database {
   if (!dbInstance) {
-    try {
-      dbInstance = new Database(env.VITE_DUCKDB_PATH);
-      logger.info("DuckDB initialized", { path: env.VITE_DUCKDB_PATH });
-      initializeSchema(dbInstance);
-    } catch (error) {
-      logger.error("Failed to initialize DuckDB", error);
-      throw new Error("Database initialization failed");
+    const dbPath = app.getPath('userData');
+    const fs = require('fs');
+    const path = require('path');
+    
+    if (!fs.existsSync(dbPath)) {
+      fs.mkdirSync(dbPath, { recursive: true });
     }
+    
+    const dbFile = path.join(dbPath, 'notebook.db');
+    dbInstance = new Database(dbFile);
+    dbInstance.pragma('journal_mode = WAL');
+    initializeSchema(dbInstance);
   }
   return dbInstance;
 }
 
 export function closeDatabase(): void {
   if (dbInstance) {
-    dbInstance.close(() => {
-      logger.info("DuckDB connection closed");
-      dbInstance = null;
-    });
+    dbInstance.close();
+    dbInstance = null;
   }
 }
 
 function initializeSchema(db: Database): void {
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS notebooks (
-      id VARCHAR PRIMARY KEY,
-      title VARCHAR NOT NULL,
-      description VARCHAR,
-      visibility VARCHAR NOT NULL DEFAULT 'private',
-      owner_id VARCHAR NOT NULL,
-      team_id VARCHAR,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    (err) => {
-      if (err) {
-        logger.error("Failed to create notebooks table", err);
-      }
-    }
-  );
+  // Users table
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      name TEXT,
+      avatar TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
 
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS cells (
-      id VARCHAR PRIMARY KEY,
-      notebook_id VARCHAR NOT NULL,
-      type VARCHAR NOT NULL,
-      content VARCHAR NOT NULL,
-      position INTEGER NOT NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
-    )`,
-    (err) => {
-      if (err) {
-        logger.error("Failed to create cells table", err);
-      }
-    }
-  );
+  // Notebooks table
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS notebooks (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      content TEXT DEFAULT '',
+      folder_id TEXT,
+      owner_id TEXT NOT NULL,
+      is_archived INTEGER DEFAULT 0,
+      is_favorite INTEGER DEFAULT 0,
+      tags TEXT DEFAULT '[]',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (owner_id) REFERENCES users(id)
+    )
+  `);
 
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS query_history (
-      id VARCHAR PRIMARY KEY,
-      notebook_id VARCHAR NOT NULL,
-      cell_id VARCHAR NOT NULL,
-      user_id VARCHAR NOT NULL,
-      sql VARCHAR NOT NULL,
-      result VARCHAR,
-      error VARCHAR,
-      executed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    (err) => {
-      if (err) {
-        logger.error("Failed to create query_history table", err);
-      }
-    }
-  );
+  // Folders table
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS folders (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      parent_id TEXT,
+      owner_id TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (owner_id) REFERENCES users(id)
+    )
+  `);
 
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS teams (
-      id VARCHAR PRIMARY KEY,
-      name VARCHAR NOT NULL,
-      description VARCHAR,
-      owner_id VARCHAR NOT NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    (err) => {
-      if (err) {
-        logger.error("Failed to create teams table", err);
-      }
-    }
-  );
+  // Query history table
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS query_history (
+      id TEXT PRIMARY KEY,
+      notebook_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      query_text TEXT NOT NULL,
+      executed_at TEXT NOT NULL,
+      result_reference TEXT,
+      FOREIGN KEY (notebook_id) REFERENCES notebooks(id),
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `);
 
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS team_members (
-      id VARCHAR PRIMARY KEY,
-      team_id VARCHAR NOT NULL,
-      user_id VARCHAR NOT NULL,
-      role VARCHAR NOT NULL DEFAULT 'member',
-      joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE
-    )`,
-    (err) => {
-      if (err) {
-        logger.error("Failed to create team_members table", err);
-      }
-    }
-  );
-
-  db.exec(
-    `CREATE TABLE IF NOT EXISTS users (
-      id VARCHAR PRIMARY KEY,
-      email VARCHAR NOT NULL UNIQUE,
-      name VARCHAR NOT NULL,
-      displayName VARCHAR,
-      avatar VARCHAR,
-      bio VARCHAR,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`,
-    (err) => {
-      if (err) {
-        logger.error("Failed to create users table", err);
-      }
-    }
-  );
+  // Create index for faster queries
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_query_history_notebook_user 
+    ON query_history(notebook_id, user_id, executed_at DESC)
+  `);
 }
