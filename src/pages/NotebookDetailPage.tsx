@@ -1,7 +1,8 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
+import type { NotebookSection, Cell } from "@/types/notebook";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
   useEffect(() => {
@@ -12,6 +13,193 @@ const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, on
   return (
     <div style={styles.toast}>
       {message}
+    </div>
+  );
+};
+
+const SectionBlock: React.FC<{
+  section: NotebookSection;
+  cells: Cell[];
+  isOwner: boolean;
+  onToggleCollapse: () => void;
+  onRename: (name: string) => void;
+  onDelete: () => void;
+  onMoveCell: (cellId: string, sectionId: string | undefined) => void;
+  onAddCell: () => void;
+  onCellContentChange: (cellId: string, content: string) => void;
+  onExecuteCell: (cellId: string, sql: string) => void;
+}> = ({ section, cells, isOwner, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editName, setEditName] = useState(section.name);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  const handleSubmitRename = () => {
+    const trimmed = editName.trim();
+    if (trimmed && trimmed !== section.name) {
+      onRename(trimmed);
+    } else {
+      setEditName(section.name);
+    }
+    setIsEditing(false);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      handleSubmitRename();
+    } else if (e.key === "Escape") {
+      setEditName(section.name);
+      setIsEditing(false);
+    }
+  };
+
+  return (
+    <div style={styles.sectionBlock}>
+      <div style={styles.sectionHeader}>
+        <div style={styles.sectionHeaderLeft}>
+          <button
+            onClick={onToggleCollapse}
+            style={styles.collapseButton}
+            aria-label={section.isCollapsed ? "Expand section" : "Collapse section"}
+          >
+            <span style={{ ...styles.collapseIcon, transform: section.isCollapsed ? "rotate(-90deg)" : "rotate(0deg)" }}>▼</span>
+          </button>
+          {isEditing ? (
+            <input
+              ref={inputRef}
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              onBlur={handleSubmitRename}
+              onKeyDown={handleKeyDown}
+              style={styles.sectionNameInput}
+            />
+          ) : (
+            <h3 style={styles.sectionTitle}>{section.name}</h3>
+          )}
+          <span style={styles.sectionCellCount}>{cells.length} query{cells.length !== 1 ? "ies" : "y"}</span>
+        </div>
+        {isOwner && (
+          <div style={styles.sectionActions}>
+            {!isEditing && (
+              <button onClick={() => setIsEditing(true)} style={styles.sectionActionButton} title="Rename section">
+                ✎
+              </button>
+            )}
+            <button onClick={onAddCell} style={styles.sectionActionButton} title="Add query to section">
+              + Query
+            </button>
+            <button onClick={onDelete} style={styles.sectionActionButtonDanger} title="Delete section">
+              ✕
+            </button>
+          </div>
+        )}
+      </div>
+      {!section.isCollapsed && (
+        <div style={styles.sectionBody}>
+          {cells.length > 0 ? (
+            cells.map((cell) => (
+              <div key={cell.id} style={styles.cell}>
+                <div style={styles.cellHeader}>
+                  <span style={styles.cellType}>{cell.type}</span>
+                  <div style={styles.cellActions}>
+                    <select
+                      value={cell.sectionId ?? ""}
+                      onChange={(e) => onMoveCell(cell.id, e.target.value || undefined)}
+                      style={styles.sectionSelect}
+                      title="Move to section"
+                    >
+                      <option value="">Ungrouped</option>
+                    </select>
+                    <span style={styles.cellPosition}>Position: {cell.position}</span>
+                  </div>
+                </div>
+                <div style={styles.cellContent}>
+                  <textarea
+                    value={cell.content}
+                    onChange={(e) => onCellContentChange(cell.id, e.target.value)}
+                    style={styles.cellTextarea}
+                    rows={3}
+                  />
+                  <button
+                    onClick={() => onExecuteCell(cell.id, cell.content)}
+                    style={styles.executeButton}
+                  >
+                    Run Query
+                  </button>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div style={styles.emptySection}>
+              <p>No queries in this section yet.</p>
+              {isOwner && (
+                <button onClick={onAddCell} style={styles.addCellButton}>Add Query</button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const UngroupedBlock: React.FC<{
+  cells: Cell[];
+  isOwner: boolean;
+  onMoveCell: (cellId: string, sectionId: string | undefined) => void;
+  onCellContentChange: (cellId: string, content: string) => void;
+  onExecuteCell: (cellId: string, sql: string) => void;
+}> = ({ cells, isOwner, onMoveCell, onCellContentChange, onExecuteCell }) => {
+  if (cells.length === 0) return null;
+
+  return (
+    <div style={styles.sectionBlock}>
+      <div style={styles.sectionHeader}>
+        <div style={styles.sectionHeaderLeft}>
+          <h3 style={styles.sectionTitle}>Ungrouped</h3>
+          <span style={styles.sectionCellCount}>{cells.length} query{cells.length !== 1 ? "ies" : "y"}</span>
+        </div>
+      </div>
+      <div style={styles.sectionBody}>
+        {cells.map((cell) => (
+          <div key={cell.id} style={styles.cell}>
+            <div style={styles.cellHeader}>
+              <span style={styles.cellType}>{cell.type}</span>
+              <div style={styles.cellActions}>
+                <select
+                  value={cell.sectionId ?? ""}
+                  onChange={(e) => onMoveCell(cell.id, e.target.value || undefined)}
+                  style={styles.sectionSelect}
+                  title="Move to section"
+                >
+                  <option value="">Ungrouped</option>
+                </select>
+                <span style={styles.cellPosition}>Position: {cell.position}</span>
+              </div>
+            </div>
+            <div style={styles.cellContent}>
+              <textarea
+                value={cell.content}
+                onChange={(e) => onCellContentChange(cell.id, e.target.value)}
+                style={styles.cellTextarea}
+                rows={3}
+              />
+              <button
+                onClick={() => onExecuteCell(cell.id, cell.content)}
+                style={styles.executeButton}
+              >
+                Run Query
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -27,10 +215,21 @@ const NotebookDetailPage: React.FC = () => {
     fetchNotebook,
     duplicateNotebook,
     clearError,
+    createSection,
+    updateSection,
+    deleteSection,
+    toggleSectionCollapse,
+    reorderSections,
+    moveCellToSection,
+    addCell,
+    updateCell,
+    executeCell,
   } = useNotebookStore();
 
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [newSectionName, setNewSectionName] = useState("");
+  const [showAddSection, setShowAddSection] = useState(false);
 
   useEffect(() => {
     if (id) {
@@ -62,6 +261,107 @@ const NotebookDetailPage: React.FC = () => {
     }
   }, [id, user, duplicateNotebook, navigate]);
 
+  const handleCreateSection = useCallback(async () => {
+    if (!id || !user || !newSectionName.trim()) return;
+    try {
+      await createSection(id, newSectionName.trim(), user.id);
+      setNewSectionName("");
+      setShowAddSection(false);
+      setToast("Section created!");
+    } catch {
+      // handled by store
+    }
+  }, [id, user, newSectionName, createSection]);
+
+  const handleRenameSection = useCallback(async (sectionId: string, name: string) => {
+    if (!id || !user) return;
+    try {
+      await updateSection(id, sectionId, { name }, user.id);
+      setToast("Section renamed!");
+    } catch {
+      // handled by store
+    }
+  }, [id, user, updateSection]);
+
+  const handleDeleteSection = useCallback(async (sectionId: string) => {
+    if (!id || !user) return;
+    if (!window.confirm("Delete this section? Queries in it will become ungrouped.")) return;
+    try {
+      await deleteSection(id, sectionId, user.id);
+      setToast("Section deleted!");
+    } catch {
+      // handled by store
+    }
+  }, [id, user, deleteSection]);
+
+  const handleToggleCollapse = useCallback(async (sectionId: string) => {
+    if (!id || !user) return;
+    try {
+      await toggleSectionCollapse(id, sectionId, user.id);
+    } catch {
+      // handled by store
+    }
+  }, [id, user, toggleSectionCollapse]);
+
+  const handleMoveCell = useCallback(async (cellId: string, sectionId: string | undefined) => {
+    if (!id || !user) return;
+    try {
+      await moveCellToSection(id, cellId, sectionId, user.id);
+    } catch {
+      // handled by store
+    }
+  }, [id, user, moveCellToSection]);
+
+  const handleCellContentChange = useCallback(async (cellId: string, content: string) => {
+    if (!id || !user) return;
+    try {
+      await updateCell(id, cellId, { content }, user.id);
+    } catch {
+      // handled by store
+    }
+  }, [id, user, updateCell]);
+
+  const handleExecuteCell = useCallback(async (cellId: string, sql: string) => {
+    if (!id || !user) return;
+    try {
+      await executeCell(id, cellId, sql, user.id);
+      setToast("Query executed!");
+    } catch {
+      // handled by store
+    }
+  }, [id, user, executeCell]);
+
+  const handleAddCellToSection = useCallback(async (sectionId?: string) => {
+    if (!id || !user) return;
+    try {
+      const cells = currentNotebook?.cells ?? [];
+      const position = cells.length;
+      await addCell(id, "sql", "", position, user.id, sectionId);
+    } catch {
+      // handled by store
+    }
+  }, [id, user, currentNotebook?.cells, addCell]);
+
+  const handleAddUngroupedCell = useCallback(async () => {
+    await handleAddCellToSection(undefined);
+  }, [handleAddCellToSection]);
+
+  const handleSectionSelectChange = useCallback((cellId: string, targetSectionId: string) => {
+    handleMoveCell(cellId, targetSectionId || undefined);
+  }, [handleMoveCell]);
+
+  const buildSectionOptions = useCallback((currentCellId: string): { value: string; label: string }[] => {
+    const sections = currentNotebook?.sections ?? [];
+    return sections.map((s) => ({ value: s.id, label: s.name }));
+  }, [currentNotebook?.sections]);
+
+  const getCellsForSection = useCallback((sectionId: string | undefined): Cell[] => {
+    if (!currentNotebook) return [];
+    return currentNotebook.cells.filter((c) => c.sectionId === sectionId);
+  }, [currentNotebook]);
+
+  const ungroupedCells = getCellsForSection(undefined);
+
   if (!currentNotebook && !isLoading) {
     return (
       <div style={styles.container}>
@@ -74,6 +374,7 @@ const NotebookDetailPage: React.FC = () => {
   }
 
   const isOwner = currentNotebook?.ownerId === user?.id;
+  const sections = currentNotebook?.sections ?? [];
 
   return (
     <div style={styles.container}>
@@ -112,22 +413,61 @@ const NotebookDetailPage: React.FC = () => {
             <p>Loading notebook...</p>
           </div>
         ) : (
-          <div style={styles.cellsContainer}>
-            {currentNotebook?.cells && currentNotebook.cells.length > 0 ? (
-              currentNotebook.cells.map((cell) => (
-                <div key={cell.id} style={styles.cell}>
-                  <div style={styles.cellHeader}>
-                    <span style={styles.cellType}>{cell.type}</span>
-                    <span style={styles.cellPosition}>Position: {cell.position}</span>
+          <div style={styles.sectionsContainer}>
+            {isOwner && (
+              <div style={styles.addSectionBar}>
+                {showAddSection ? (
+                  <div style={styles.addSectionForm}>
+                    <input
+                      value={newSectionName}
+                      onChange={(e) => setNewSectionName(e.target.value)}
+                      placeholder="Section name"
+                      style={styles.addSectionInput}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleCreateSection();
+                        if (e.key === "Escape") { setShowAddSection(false); setNewSectionName(""); }
+                      }}
+                      autoFocus
+                    />
+                    <button onClick={handleCreateSection} style={styles.addSectionSubmit}>Add</button>
+                    <button onClick={() => { setShowAddSection(false); setNewSectionName(""); }} style={styles.addSectionCancel}>Cancel</button>
                   </div>
-                  <div style={styles.cellContent}>
-                    <pre style={styles.cellPre}>{cell.content}</pre>
-                  </div>
-                </div>
-              ))
-            ) : (
+                ) : (
+                  <button onClick={() => setShowAddSection(true)} style={styles.addSectionButton}>
+                    + Add Section
+                  </button>
+                )}
+              </div>
+            )}
+
+            {sections.map((section) => (
+              <SectionBlock
+                key={section.id}
+                section={section}
+                cells={getCellsForSection(section.id)}
+                isOwner={isOwner}
+                onToggleCollapse={() => handleToggleCollapse(section.id)}
+                onRename={(name) => handleRenameSection(section.id, name)}
+                onDelete={() => handleDeleteSection(section.id)}
+                onMoveCell={handleMoveCell}
+                onAddCell={() => handleAddCellToSection(section.id)}
+                onCellContentChange={handleCellContentChange}
+                onExecuteCell={handleExecuteCell}
+              />
+            ))}
+
+            <UngroupedBlock
+              cells={ungroupedCells}
+              isOwner={isOwner}
+              onMoveCell={handleMoveCell}
+              onCellContentChange={handleCellContentChange}
+              onExecuteCell={handleExecuteCell}
+            />
+
+            {isOwner && sections.length === 0 && ungroupedCells.length === 0 && (
               <div style={styles.emptyState}>
                 <p>This notebook has no cells yet.</p>
+                <button onClick={handleAddUngroupedCell} style={styles.addCellButton}>Add First Query</button>
               </div>
             )}
           </div>
@@ -201,10 +541,145 @@ const styles: Record<string, React.CSSProperties> = {
   content: {
     marginTop: "16px",
   },
-  cellsContainer: {
+  sectionsContainer: {
     display: "flex",
     flexDirection: "column",
     gap: "16px",
+  },
+  addSectionBar: {
+    marginBottom: "8px",
+  },
+  addSectionButton: {
+    padding: "10px 16px",
+    fontSize: "14px",
+    fontWeight: 500,
+    color: "#2563eb",
+    backgroundColor: "#eff6ff",
+    border: "1px dashed #2563eb",
+    borderRadius: "8px",
+    cursor: "pointer",
+    width: "100%",
+    textAlign: "center",
+  },
+  addSectionForm: {
+    display: "flex",
+    gap: "8px",
+    alignItems: "center",
+  },
+  addSectionInput: {
+    flex: 1,
+    padding: "10px 14px",
+    fontSize: "14px",
+    border: "1px solid #d1d5db",
+    borderRadius: "8px",
+    outline: "none",
+  },
+  addSectionSubmit: {
+    padding: "10px 16px",
+    fontSize: "14px",
+    fontWeight: 500,
+    color: "#ffffff",
+    backgroundColor: "#2563eb",
+    border: "none",
+    borderRadius: "8px",
+    cursor: "pointer",
+  },
+  addSectionCancel: {
+    padding: "10px 16px",
+    fontSize: "14px",
+    fontWeight: 500,
+    color: "#374151",
+    backgroundColor: "#f3f4f6",
+    border: "none",
+    borderRadius: "8px",
+    cursor: "pointer",
+  },
+  sectionBlock: {
+    border: "1px solid #e5e7eb",
+    borderRadius: "8px",
+    overflow: "hidden",
+    backgroundColor: "#ffffff",
+  },
+  sectionHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "12px 16px",
+    backgroundColor: "#f0f4ff",
+    borderBottom: "1px solid #e5e7eb",
+  },
+  sectionHeaderLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    flex: 1,
+  },
+  collapseButton: {
+    background: "none",
+    border: "none",
+    cursor: "pointer",
+    padding: "4px 8px",
+    fontSize: "12px",
+    color: "#6b7280",
+    display: "inline-flex",
+    alignItems: "center",
+  },
+  collapseIcon: {
+    display: "inline-block",
+    transition: "transform 0.2s ease",
+    fontSize: "10px",
+  },
+  sectionTitle: {
+    fontSize: "16px",
+    fontWeight: 600,
+    color: "#1e3a8a",
+    margin: 0,
+  },
+  sectionNameInput: {
+    fontSize: "16px",
+    fontWeight: 600,
+    color: "#1e3a8a",
+    border: "1px solid #2563eb",
+    borderRadius: "4px",
+    padding: "2px 8px",
+    outline: "none",
+    minWidth: "120px",
+  },
+  sectionCellCount: {
+    fontSize: "12px",
+    color: "#6b7280",
+    marginLeft: "8px",
+  },
+  sectionActions: {
+    display: "flex",
+    gap: "8px",
+    alignItems: "center",
+  },
+  sectionActionButton: {
+    padding: "6px 12px",
+    fontSize: "12px",
+    fontWeight: 500,
+    color: "#2563eb",
+    backgroundColor: "#ffffff",
+    border: "1px solid #d1d5db",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+  sectionActionButtonDanger: {
+    padding: "6px 12px",
+    fontSize: "12px",
+    fontWeight: 500,
+    color: "#dc2626",
+    backgroundColor: "#ffffff",
+    border: "1px solid #fecaca",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+  sectionBody: {
+    padding: "12px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "12px",
   },
   cell: {
     border: "1px solid #e5e7eb",
@@ -227,6 +702,19 @@ const styles: Record<string, React.CSSProperties> = {
     textTransform: "uppercase",
     letterSpacing: "0.05em",
   },
+  cellActions: {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+  },
+  sectionSelect: {
+    padding: "4px 8px",
+    fontSize: "12px",
+    border: "1px solid #d1d5db",
+    borderRadius: "4px",
+    backgroundColor: "#ffffff",
+    cursor: "pointer",
+  },
   cellPosition: {
     fontSize: "12px",
     color: "#9ca3af",
@@ -234,13 +722,45 @@ const styles: Record<string, React.CSSProperties> = {
   cellContent: {
     padding: "16px",
   },
-  cellPre: {
-    margin: 0,
+  cellTextarea: {
+    width: "100%",
+    margin: "0 0 12px 0",
+    padding: "12px",
     fontSize: "14px",
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
     lineHeight: 1.6,
     color: "#374151",
-    whiteSpace: "pre-wrap",
-    wordBreak: "break-word",
+    border: "1px solid #e5e7eb",
+    borderRadius: "6px",
+    resize: "vertical",
+    boxSizing: "border-box",
+    outline: "none",
+  },
+  executeButton: {
+    padding: "8px 16px",
+    fontSize: "13px",
+    fontWeight: 500,
+    color: "#ffffff",
+    backgroundColor: "#2563eb",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+  emptySection: {
+    textAlign: "center",
+    padding: "32px",
+    color: "#9ca3af",
+  },
+  addCellButton: {
+    marginTop: "12px",
+    padding: "8px 16px",
+    fontSize: "13px",
+    fontWeight: 500,
+    color: "#2563eb",
+    backgroundColor: "#eff6ff",
+    border: "1px dashed #2563eb",
+    borderRadius: "6px",
+    cursor: "pointer",
   },
   loadingBox: {
     textAlign: "center",
