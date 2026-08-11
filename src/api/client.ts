@@ -1,20 +1,19 @@
 const API_BASE = '/api';
 
 function getAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('auth_token');
+  const token = localStorage.getItem('auth_token');
+  return token;
 }
 
 async function request<T>(
   endpoint: string,
   options: RequestInit = {}
-): Promise<T> {
+): Promise<{ data: T }> {
   const token = getAuthToken();
   const url = `${API_BASE}${endpoint}`;
-
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string> || {}),
+    ...(options.headers || {}),
   };
 
   if (token) {
@@ -26,29 +25,33 @@ async function request<T>(
     headers,
   });
 
+  const error = await response.json().catch(() => ({ error: 'Request failed' }));
+
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    throw new Error(error.error || `HTTP ${response.status}`);
+    throw new Error(error.error || 'Request failed');
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return response.json();
+  const data = await response.json().catch(() => ({}));
+  return { data } as { data: T };
 }
 
 export const api = {
   get: <T>(endpoint: string) => request<T>(endpoint, { method: 'GET' }),
-  post: <T>(endpoint: string, data?: unknown) =>
+  post: <T>(endpoint: string, body?: unknown) =>
     request<T>(endpoint, {
       method: 'POST',
-      body: data ? JSON.stringify(data) : undefined,
+      body: JSON.stringify(body),
     }),
-  put: <T>(endpoint: string, data?: unknown) =>
+  put: <T>(endpoint: string, body?: unknown) =>
     request<T>(endpoint, {
       method: 'PUT',
-      body: data ? JSON.stringify(data) : undefined,
+      body: JSON.stringify(body),
     }),
-  delete: <T>(endpoint: string) => request<T>(endpoint, { method: 'DELETE' }),
+  patch: <T>(endpoint: string, body?: unknown) =>
+    request<T>(endpoint, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  delete: <T>(endpoint: string) =>
+    request<T>(endpoint, { method: 'DELETE' }),
 };
