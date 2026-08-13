@@ -13,7 +13,7 @@ async function request<T>(
   const url = `${API_BASE}${endpoint}`;
 
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    'Content-Type': 'application/application/json',
     ...(options.headers as Record<string, string> || {}),
   };
 
@@ -51,4 +51,26 @@ export const api = {
       body: data ? JSON.stringify(data) : undefined,
     }),
   delete: <T>(endpoint: string) => request<T>(endpoint, { method: 'DELETE' }),
+
+  // Invite API methods
+  sendInvite: (notebookId: string, inviteeEmail: string, role: 'viewer' | 'editor') =>
+    api.post(`/notebooks/${notebookId}/invites`, { inviteeEmail, role }),
+
+  getNotebookInvites: (notebookId: string) =>
+    api.get<{ success: boolean; invites: any[] }>(`/notebooks/${notebookId}/invites`),
+
+  getCollaborators: (notebookId: string) =>
+    api.get<{ success: boolean; collaborators: any[] }>(`/notebooks/${notebookId}/collaborators`),
+
+  revokeInvite: (notebookId: string, inviteId: string) =>
+    api.delete(`/notebooks/${notebookId}/invites/${inviteId}`),
+
+  removeCollaborator: (notebookId: string, userId: string) =>
+    api.delete(`/notebooks/${notebookId}/collaborators/${userId}`),
+
+  getMyInvites: () =>
+    api.get<{ success: boolean; invites: any[] }>('/invites/me'),
+
+  respondToInvite: (inviteId: string, accept: boolean) =>
+    api.post(`/invites/${inviteId}/respond`, { accept }),
 };
