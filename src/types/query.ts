@@ -3,6 +3,7 @@ export interface QueryResult {
   rows: Record<string, unknown>[];
   rowCount: number;
   executionTimeMs: number;
+  cached?: boolean;
 }
 
 export interface QueryHistoryEntry {
