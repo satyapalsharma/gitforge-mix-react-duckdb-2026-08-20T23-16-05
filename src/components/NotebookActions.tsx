@@ -1,45 +1,28 @@
-import { useState, useEffect, useRef } from 'react';
-import type { Notebook } from '@/lib/notebooks';
+import React, { useRef, useState, useCallback } from 'react';
+import { api } from '../api/client';
+import { ShareModal } from './ShareModal';
 
 interface NotebookActionsProps {
-  notebook: Notebook;
-  folders: Notebook[];
-  onRename: (id: string, newTitle: string) => Promise<void>;
-  onArchive: (id: string) => Promise<void>;
-  onUnarchive: (id: string) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
-  onMove: (id: string, parentFolderId: string | null) => Promise<void>;
-  onNavigateToFolder: (folderId: string | null) => void;
+  notebookId: string;
+  ownerId: string;
+  currentUserId: string | null;
+  onArchiveToggle?: (id: string) => void;
+  onDelete?: (id: string) => void;
+  onMove?: (id: string) => void;
 }
 
-function NotebookActions({
-  notebook,
-  folders,
-  onRename,
-  onArchive,
-  onUnarchive,
+export function NotebookActions({
+  notebookId,
+  ownerId,
+  currentUserId,
+  onArchiveToggle,
   onDelete,
   onMove,
-  onNavigateToFolder,
 }: NotebookActionsProps) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [editTitle, setEditTitle] = useState(notebook.title);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [selectedFolderId, setSelectedFolderId] = useState<string>(notebook.parentFolderId ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    setEditTitle(notebook.title);
-    setSelectedFolderId(notebook.parentFolderId ?? '');
-  }, [notebook.title, notebook.parentFolderId]);
-
-  useEffect(() => {
-    if (isEditing && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-    }
-  }, [isEditing]);
+  const [editTitle, setEditTitle] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
 
   const handleStartRename = () => {
     setIsEditing(true);
@@ -47,17 +30,13 @@ function NotebookActions({
 
   const handleSubmitRename = async () => {
     const trimmed = editTitle.trim();
-    if (!trimmed || trimmed === notebook.title) {
-      setIsEditing(false);
-      setEditTitle(notebook.title);
-      return;
-    }
-    setIsSubmitting(true);
+    if (!trimmed) return;
+
     try {
-      await onRename(notebook.id, trimmed);
+      await api.put(`/notebooks/${notebookId}`, { title: trimmed });
       setIsEditing(false);
-    } finally {
-      setIsSubmitting(false);
+    } catch (err) {
+      console.error('Failed to rename notebook:', err);
     }
   };
 
@@ -66,145 +45,102 @@ function NotebookActions({
       handleSubmitRename();
     } else if (e.key === 'Escape') {
       setIsEditing(false);
-      setEditTitle(notebook.title);
     }
   };
 
   const handleArchiveToggle = async () => {
-    setIsSubmitting(true);
+    if (!onArchiveToggle) return;
     try {
-      if (notebook.isArchived) {
-        await onUnarchive(notebook.id);
-      } else {
-        await onArchive(notebook.id);
-      }
-    } finally {
-      setIsSubmitting(false);
+      await api.post(`/notebooks/${notebookId}/archive`);
+      onArchiveToggle(notebookId);
+    } catch (err) {
+      console.error('Failed to archive notebook:', err);
     }
   };
 
   const handleDelete = async () => {
-    setIsSubmitting(true);
+    if (!onDelete) return;
+    if (!confirm('Are you sure you want to delete this notebook?')) return;
+
     try {
-      await onDelete(notebook.id);
-      setShowDeleteConfirm(false);
-    } finally {
-      setIsSubmitting(false);
+      await api.delete(`/notebooks/${notebookId}`);
+      onDelete(notebookId);
+    } catch (err) {
+      console.error('Failed to delete notebook:', err);
     }
   };
 
   const handleMove = async () => {
-    const newParentFolderId = selectedFolderId || null;
-    setIsSubmitting(true);
-    try {
-      await onMove(notebook.id, newParentFolderId);
-    } finally {
-      setIsSubmitting(false);
-    }
+    if (!onMove) return;
+    onMove(notebookId);
   };
 
   return (
     <>
-      <div className="notebook-detail-header">
-        <div className="notebook-detail-title-row">
-          {isEditing ? (
-            <input
-              ref={inputRef}
-              type="text"
-              className="notebook-detail-rename-input"
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              onBlur={handleSubmitRename}
-              onKeyDown={handleKeyDown}
-              disabled={isSubmitting}
-            />
-          ) : (
-            <h1 className="notebook-detail-title" onClick={handleStartRename} title="Click to rename">
-              {notebook.title}
-            </h1>
-          )}
-          {!isEditing && (
-            <button
-              className="btn btn-ghost btn-icon"
-              onClick={handleStartRename}
-              disabled={isSubmitting}
-              title="Rename"
-            >
-              ✏️
-            </button>
-          )}
-        </div>
+      <div className="notebook-actions">
+        {isEditing ? (
+          <input
+            ref={inputRef}
+            type="text"
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            onBlur={handleSubmitRename}
+            onKeyDown={handleKeyDown}
+            autoFocus
+            className="rename-input"
+          />
+        ) : (
+          <h3 className="notebook-title" onDoubleClick={handleStartRename}>
+            {editTitle || 'Notebook'}
+          </h3>
+        )}
 
-        <div className="notebook-detail-actions">
+        <div className="action-buttons">
           <button
-            className="btn btn-secondary"
+            className="action-btn share-btn"
+            onClick={() => setShowShareModal(true)}
+            title="Share"
+          >
+            Share
+          </button>
+          <button
+            className="action-btn rename-btn"
+            onClick={handleStartRename}
+            title="Rename"
+          >
+            Rename
+          </button>
+          <button
+            className="action-btn archive-btn"
             onClick={handleArchiveToggle}
-            disabled={isSubmitting}
+            title="Archive"
           >
-            {notebook.isArchived ? '📤 Unarchive' : '📥 Archive'}
+            Archive
           </button>
-
           <button
-            className="btn btn-danger"
-            onClick={() => setShowDeleteConfirm(true)}
-            disabled={isSubmitting}
+            className="action-btn delete-btn"
+            onClick={handleDelete}
+            title="Delete"
           >
-            🗑️ Delete
+            Delete
           </button>
-
-          <div className="folder-selector">
-            <label htmlFor="folder-move" className="folder-selector-label">
-              Move to:
-            </label>
-            <select
-              id="folder-move"
-              className="folder-selector-select"
-              value={selectedFolderId}
-              onChange={(e) => setSelectedFolderId(e.target.value)}
-              disabled={isSubmitting}
-            >
-              <option value="">— Root —</option>
-              {folders.map((folder) => (
-                <option key={folder.id} value={folder.id}>
-                  {folder.title}
-                </option>
-              ))}
-            </select>
-            <button
-              className="btn btn-secondary"
-              onClick={handleMove}
-              disabled={isSubmitting || selectedFolderId === (notebook.parentFolderId ?? '')}
-            >
-              Move
-            </button>
-          </div>
+          <button
+            className="action-btn move-btn"
+            onClick={handleMove}
+            title="Move"
+          >
+            Move
+          </button>
         </div>
       </div>
 
-      {showDeleteConfirm && (
-        <div className="modal-overlay" onClick={() => setShowDeleteConfirm(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2>Delete Notebook</h2>
-            <p className="modal-text">
-              Are you sure you want to delete <strong>{notebook.title}</strong>? This action cannot be undone.
-            </p>
-            <div className="modal-actions">
-              <button
-                className="btn btn-secondary"
-                onClick={() => setShowDeleteConfirm(false)}
-                disabled={isSubmitting}
-              >
-                Cancel
-              </button>
-              <button className="btn btn-danger" onClick={handleDelete} disabled={isSubmitting}>
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ShareModal
+        notebookId={notebookId}
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        ownerId={ownerId}
+        currentUserId={currentUserId}
+      />
     </>
   );
 }
-
-export default NotebookActions;
