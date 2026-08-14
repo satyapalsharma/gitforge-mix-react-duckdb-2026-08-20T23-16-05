@@ -21,6 +21,7 @@ const SectionBlock: React.FC<{
   section: NotebookSection;
   cells: Cell[];
   isOwner: boolean;
+  allSections: NotebookSection[];
   onToggleCollapse: () => void;
   onRename: (name: string) => void;
   onDelete: () => void;
@@ -28,7 +29,7 @@ const SectionBlock: React.FC<{
   onAddCell: () => void;
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
-}> = ({ section, cells, isOwner, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell }) => {
+}> = ({ section, cells, isOwner, allSections, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(section.name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -115,6 +116,11 @@ const SectionBlock: React.FC<{
                       title="Move to section"
                     >
                       <option value="">Ungrouped</option>
+                      {allSections
+                        .filter((s) => s.id !== section.id)
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>{s.name}</option>
+                        ))}
                     </select>
                     <span style={styles.cellPosition}>Position: {cell.position}</span>
                   </div>
@@ -152,10 +158,11 @@ const SectionBlock: React.FC<{
 const UngroupedBlock: React.FC<{
   cells: Cell[];
   isOwner: boolean;
+  allSections: NotebookSection[];
   onMoveCell: (cellId: string, sectionId: string | undefined) => void;
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
-}> = ({ cells, isOwner, onMoveCell, onCellContentChange, onExecuteCell }) => {
+}> = ({ cells, isOwner, allSections, onMoveCell, onCellContentChange, onExecuteCell }) => {
   if (cells.length === 0) return null;
 
   return (
@@ -179,6 +186,9 @@ const UngroupedBlock: React.FC<{
                   title="Move to section"
                 >
                   <option value="">Ungrouped</option>
+                  {allSections.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
                 </select>
                 <span style={styles.cellPosition}>Position: {cell.position}</span>
               </div>
@@ -219,7 +229,6 @@ const NotebookDetailPage: React.FC = () => {
     updateSection,
     deleteSection,
     toggleSectionCollapse,
-    reorderSections,
     moveCellToSection,
     addCell,
     updateCell,
@@ -346,21 +355,13 @@ const NotebookDetailPage: React.FC = () => {
     await handleAddCellToSection(undefined);
   }, [handleAddCellToSection]);
 
-  const handleSectionSelectChange = useCallback((cellId: string, targetSectionId: string) => {
-    handleMoveCell(cellId, targetSectionId || undefined);
-  }, [handleMoveCell]);
-
-  const buildSectionOptions = useCallback((currentCellId: string): { value: string; label: string }[] => {
-    const sections = currentNotebook?.sections ?? [];
-    return sections.map((s) => ({ value: s.id, label: s.name }));
-  }, [currentNotebook?.sections]);
-
   const getCellsForSection = useCallback((sectionId: string | undefined): Cell[] => {
     if (!currentNotebook) return [];
     return currentNotebook.cells.filter((c) => c.sectionId === sectionId);
   }, [currentNotebook]);
 
   const ungroupedCells = getCellsForSection(undefined);
+  const sections = currentNotebook?.sections ?? [];
 
   if (!currentNotebook && !isLoading) {
     return (
@@ -374,7 +375,6 @@ const NotebookDetailPage: React.FC = () => {
   }
 
   const isOwner = currentNotebook?.ownerId === user?.id;
-  const sections = currentNotebook?.sections ?? [];
 
   return (
     <div style={styles.container}>
@@ -446,6 +446,7 @@ const NotebookDetailPage: React.FC = () => {
                 section={section}
                 cells={getCellsForSection(section.id)}
                 isOwner={isOwner}
+                allSections={sections}
                 onToggleCollapse={() => handleToggleCollapse(section.id)}
                 onRename={(name) => handleRenameSection(section.id, name)}
                 onDelete={() => handleDeleteSection(section.id)}
@@ -459,6 +460,7 @@ const NotebookDetailPage: React.FC = () => {
             <UngroupedBlock
               cells={ungroupedCells}
               isOwner={isOwner}
+              allSections={sections}
               onMoveCell={handleMoveCell}
               onCellContentChange={handleCellContentChange}
               onExecuteCell={handleExecuteCell}
