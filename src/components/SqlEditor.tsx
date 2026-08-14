@@ -1,298 +1,209 @@
-import React, { useRef, useEffect, useCallback } from "react";
-import { useSqlAutocomplete } from "@/hooks/useSqlAutocomplete";
+import React, { useEffect, useRef, useCallback } from "react";
+import { EditorView } from "@codemirror/view";
+import { EditorState } from "@codemirror/state";
+import { sql, SQLite } from "@codemirror/lang-sql";
+import { keymap } from "@codemirror/view";
+import { defaultKeymap, indentWithTab } from "@codemirror/commands";
+import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
+import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { getSchemaTables, getSchemaKeywords, buildSchemaCompletionSource } from "@/lib/sql-schema";
 
-export interface SqlEditorProps {
+interface SqlEditorProps {
   value: string;
   onChange: (value: string) => void;
-  onExecute?: (sql: string) => void;
+  onExecute?: () => void;
   placeholder?: string;
-  disabled?: boolean;
+  readOnly?: boolean;
+  className?: string;
 }
 
-export const SqlEditor: React.FC<SqlEditorProps> = ({
+const SqlEditor: React.FC<SqlEditorProps> = ({
   value,
   onChange,
   onExecute,
-  placeholder = "SELECT * FROM ...",
-  disabled = false,
+  placeholder = "Enter SQL query...",
+  readOnly = false,
+  className = "",
 }) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-  const mirrorRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const schemaRef = useRef<{ label: string; type: string }[]>([]);
 
-  const {
-    suggestions,
-    selectedIndex,
-    isOpen,
-    cursorPosition,
-    handleChange,
-    handleKeyDown,
-    handleSelect,
-    close,
-    reset,
-  } = useSqlAutocomplete();
-
-  useEffect(() => {
-    if (mirrorRef.current) {
-      mirrorRef.current = document.createElement("div");
-      mirrorRef.current.setAttribute("aria-hidden", "true");
-      mirrorRef.current.style.position = "absolute";
-      mirrorRef.current.style.visibility = "hidden";
-      mirrorRef.current.style.whiteSpace = "pre-wrap";
-      mirrorRef.current.style.wordWrap = "break-word";
-      document.body.appendChild(mirrorRef.current);
+  const loadSchema = useCallback(async () => {
+    try {
+      const tables = await getSchemaTables();
+      schemaRef.current = buildSchemaCompletionSource(tables);
+    } catch {
+      schemaRef.current = [];
     }
-
-    return () => {
-      if (mirrorRef.current && document.body.contains(mirrorRef.current)) {
-        document.body.removeChild(mirrorRef.current);
-      }
-    };
   }, []);
 
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target as Node) &&
-        textareaRef.current &&
-        !textareaRef.current.contains(event.target as Node)
-      ) {
-        close();
-      }
+    loadSchema();
+    const interval = setInterval(loadSchema, 5 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [loadSchema]);
+
+  useEffect(() => {
+    if (!editorRef.current) return;
+
+    const schemaCompletionSource = (context: any) => {
+      const word = context.matchBefore(/\w*/);
+      if (!word || (word.from === word.to && !context.explicit)) return null;
+
+      const options = schemaRef.current.map((item) => ({
+        label: item.label,
+        type: item.type,
+      }));
+
+      const keywords = getSchemaKeywords().map((kw) => ({
+        label: kw,
+        type: "keyword",
+      }));
+
+      const allOptions = [...keywords, ...options];
+
+      const filtered = allOptions.filter((opt) =>
+        opt.label.toLowerCase().startsWith(word.text.toLowerCase())
+      );
+
+      if (filtered.length === 0) return null;
+
+      return {
+        from: word.from,
+        options: filtered.map((opt) => ({
+          label: opt.label,
+          type: opt.type,
+          boost: opt.type === "table" ? 10 : opt.type === "column" ? 5 : 0,
+        })),
+      };
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [close]);
+    const customTheme = EditorView.theme({
+      "&": {
+        height: "100%",
+        fontSize: "14px",
+        fontFamily: '"Fira Code", "JetBrains Mono", "SF Mono", "Cascadia Code", "Consolas", "Monaco", monospace',
+        backgroundColor: "#ffffff",
+        borderRadius: "8px",
+      },
+      ".cm-scroller": {
+        fontFamily: '"Fira Code", "JetBrains Mono", "SF Mono", "Cascadia Code", "Consolas", "Monaco", monospace',
+        fontSize: "14px",
+        lineHeight: "1.6",
+        overflow: "auto",
+      },
+      ".cm-content": {
+        caretColor: "#111827",
+        padding: "12px 0",
+      },
+      "&.cm-focused .cm-cursor": {
+        borderLeftColor: "#2563eb",
+      },
+      ".cm-gutters": {
+        backgroundColor: "#f9fafb",
+        color: "#9ca3af",
+        border: "none",
+        borderRight: "1px solid #e5e7eb",
+        minWidth: "48px",
+      },
+      ".cm-activeLineGutter": {
+        backgroundColor: "#f3f4f6",
+        color: "#6b7280",
+      },
+      ".cm-line": {
+        padding: "0 16px",
+      },
+      ".cm-selectionBackground": {
+        backgroundColor: "#dbeafe !important",
+      },
+      ".cm-selectionMatch": {
+        backgroundColor: "#dbeafe",
+      },
+    });
 
-  const handleInputChange = useCallback(
-    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-      const newValue = e.target.value;
-      onChange(newValue);
-      handleChange(newValue, e.target.selectionStart);
-    },
-    [onChange, handleChange]
-  );
+    const state = EditorState.create({
+      doc: value,
+      extensions: [
+        sql({ dialect: SQLite }),
+        keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
+        highlightSelectionMatches(),
+        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        customTheme,
+        EditorView.lineWrapping,
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) {
+            onChange(update.state.doc.toString());
+          }
+        }),
+        EditorView.editable.of(!readOnly),
+        placeholder,
+        EditorView.contentAttributes.of({ "aria-label": "SQL Editor" }),
+        EditorView.inputAttributes.of({ "aria-autocomplete": "list" }),
+      ],
+    });
 
-  const handleInputKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      const handled = handleKeyDown(e);
-      if (handled && suggestions.length > 0 && e.key === "Enter") {
-        const selected = suggestions[selectedIndex];
-        if (selected && textareaRef.current) {
-          const textarea = textareaRef.current;
-          const cursorPos = textarea.selectionStart;
-          const textBefore = value.slice(0, cursorPos);
-          const textAfter = value.slice(cursorPos);
-          const wordStart = getWordStart(value, cursorPos);
-          const currentWord = value.slice(wordStart, cursorPos);
+    const view = new EditorView({
+      state,
+      parent: editorRef.current,
+    });
 
-          const insertion = handleSelect(selected);
-          const newValue = textBefore.slice(0, wordStart) + insertion + textAfter;
-          onChange(newValue);
+    viewRef.current = view;
 
-          const newCursorPos = wordStart + insertion.length;
-          requestAnimationFrame(() => {
-            textarea.focus();
-            textarea.setSelectionRange(newCursorPos, newCursorPos);
-          });
-        }
-      }
-    },
-    [handleKeyDown, suggestions, selectedIndex, value, onChange, handleSelect]
-  );
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, [onChange, placeholder, readOnly]);
 
-  const handleSuggestionClick = useCallback(
-    (suggestion: string) => {
-      if (!textareaRef.current) return;
-      const textarea = textareaRef.current;
-      const cursorPos = textarea.selectionStart;
-      const textBefore = value.slice(0, cursorPos);
-      const textAfter = value.slice(cursorPos);
-      const wordStart = getWordStart(value, cursorPos);
-      const currentWord = value.slice(wordStart, cursorPos);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
 
-      const insertion = handleSelect(suggestion);
-      const newValue = textBefore.slice(0, wordStart) + insertion + textAfter;
-      onChange(newValue);
-
-      const newCursorPos = wordStart + insertion.length;
-      requestAnimationFrame(() => {
-        textarea.focus();
-        textarea.setSelectionRange(newCursorPos, newCursorPos);
+    const currentContent = view.state.doc.toString();
+    if (currentContent !== value) {
+      view.dispatch({
+        changes: {
+          from: 0,
+          to: currentContent.length,
+          insert: value,
+        },
       });
-    },
-    [value, onChange, handleSelect]
-  );
-
-  const handleBlur = useCallback(() => {
-    // Delay to allow click on suggestion
-    setTimeout(() => {
-      close();
-    }, 150);
-  }, [close]);
-
-  const handleExecute = useCallback(() => {
-    if (onExecute && value.trim()) {
-      onExecute(value.trim());
     }
-  }, [onExecute, value]);
+  }, [value]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+
+    if (onExecute) {
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+          event.preventDefault();
+          onExecute();
+        }
+      };
+
+      view.contentDOM.addEventListener("keydown", handleKeyDown);
+      return () => {
+        view.contentDOM.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+  }, [onExecute]);
 
   return (
-    <div style={styles.container}>
-      <div style={styles.editorWrapper}>
-        <textarea
-          ref={textareaRef}
-          value={value}
-          onChange={handleInputChange}
-          onKeyDown={handleInputKeyDown}
-          onBlur={handleBlur}
-          onClick={() => {
-            if (textareaRef.current) {
-              handleChange(value, textareaRef.current.selectionStart);
-            }
-          }}
-          placeholder={placeholder}
-          disabled={disabled}
-          style={styles.textarea}
-          spellCheck={false}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-        />
-
-        {isOpen && suggestions.length > 0 && (
-          <div
-            ref={dropdownRef}
-            style={{
-              ...styles.dropdown,
-              ...(cursorPosition ? { top: cursorPosition.top, left: cursorPosition.left } : {}),
-            }}
-          >
-            {suggestions.map((suggestion, index) => (
-              <div
-                key={suggestion}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  handleSuggestionClick(suggestion);
-                }}
-                style={{
-                  ...styles.suggestionItem,
-                  ...(index === selectedIndex ? styles.suggestionItemSelected : {}),
-                }}
-              >
-                <span style={styles.suggestionText}>{suggestion}</span>
-                {isTableName(suggestion) && (
-                  <span style={styles.suggestionType}>table</span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {onExecute && (
-        <button
-          onClick={handleExecute}
-          disabled={disabled || !value.trim()}
-          style={styles.executeButton}
-        >
-          Run
-        </button>
-      )}
-    </div>
+    <div
+      ref={editorRef}
+      className={`sql-editor ${className}`}
+      style={{
+        border: "1px solid #e5e7eb",
+        borderRadius: "8px",
+        overflow: "hidden",
+        height: "100%",
+        minHeight: "200px",
+      }}
+    />
   );
 };
 
-function isTableName(name: string): boolean {
-  return !SQL_KEYWORDS.includes(name.toUpperCase());
-}
-
-function getWordStart(text: string, cursorPos: number): number {
-  let start = cursorPos;
-  while (start > 0 && /[\w]/.test(text[start - 1])) {
-    start--;
-  }
-  return start;
-}
-
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    position: "relative",
-    display: "flex",
-    gap: "8px",
-    alignItems: "flex-start",
-  },
-  editorWrapper: {
-    position: "relative",
-    flex: 1,
-  },
-  textarea: {
-    width: "100%",
-    minHeight: "120px",
-    padding: "12px 16px",
-    fontFamily: "'SF Mono', 'Fira Code', 'Fira Mono', Menlo, Consolas, monospace",
-    fontSize: "14px",
-    lineHeight: "1.6",
-    color: "#1f2937",
-    backgroundColor: "#ffffff",
-    border: "1px solid #d1d5db",
-    borderRadius: "8px",
-    outline: "none",
-    resize: "vertical",
-    transition: "border-color 0.2s",
-    boxSizing: "border-box" as const,
-  },
-  dropdown: {
-    position: "fixed",
-    zIndex: 1000,
-    backgroundColor: "#ffffff",
-    border: "1px solid #e5e7eb",
-    borderRadius: "8px",
-    boxShadow: "0 10px 25px rgba(0, 0, 0, 0.1)",
-    maxHeight: "240px",
-    overflowY: "auto" as const,
-    minWidth: "200px",
-    padding: "4px",
-  },
-  suggestionItem: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "8px 12px",
-    cursor: "pointer",
-    borderRadius: "4px",
-    fontSize: "14px",
-    color: "#374151",
-    transition: "background-color 0.15s",
-  },
-  suggestionItemSelected: {
-    backgroundColor: "#eff6ff",
-    color: "#2563eb",
-  },
-  suggestionText: {
-    fontFamily: "'SF Mono', 'Fira Code', 'Fira Mono', Menlo, Consolas, monospace",
-  },
-  suggestionType: {
-    fontSize: "11px",
-    color: "#9ca3af",
-    fontStyle: "italic",
-    textTransform: "uppercase" as const,
-    letterSpacing: "0.05em",
-  },
-  executeButton: {
-    padding: "10px 20px",
-    fontSize: "14px",
-    fontWeight: 500,
-    color: "#ffffff",
-    backgroundColor: "#2563eb",
-    border: "none",
-    borderRadius: "8px",
-    cursor: "pointer",
-    transition: "background-color 0.2s",
-    whiteSpace: "nowrap" as const,
-  },
-};
-
-const { SQL_KEYWORDS } = require("@/lib/sql-keywords");
+export default SqlEditor;
