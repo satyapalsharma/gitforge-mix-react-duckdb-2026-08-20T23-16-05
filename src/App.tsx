@@ -29,21 +29,8 @@ function NotebookView({ notebookId }: { notebookId: string }) {
     try {
       const response = await api.executeQuery(notebookId, queryText);
       setResult(response.result);
-      
-      // Log query to history
-      await api.saveQueryHistory(
-        notebookId,
-        queryText,
-        response.result ? `result_${Date.now()}` : undefined
-      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Query execution failed');
-      // Still log failed queries
-      try {
-        await api.saveQueryHistory(notebookId, queryText);
-      } catch (logError) {
-        console.error('Failed to log query:', logError);
-      }
     } finally {
       setIsExecuting(false);
     }
