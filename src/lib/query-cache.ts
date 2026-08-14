@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 export interface CachedQueryResult<T = unknown> {
   result: T;
   createdAt: number;
@@ -13,13 +11,22 @@ interface CacheEntry<T = unknown> extends CachedQueryResult<T> {
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_ENTRIES_PER_NOTEBOOK = 50;
 
+// A deterministic non-cryptographic hash is sufficient for an in-process cache key.
+function hashQuery(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 /** A bounded, per-notebook in-memory cache for query results. */
 class QueryResultCache {
   private readonly entries = new Map<string, CacheEntry>();
 
   key(notebookId: string, sql: string, parameters: unknown[] = []): string {
-    const payload = JSON.stringify({ sql, parameters });
-    return `${notebookId}:${createHash("sha256").update(payload).digest("hex")}`;
+    return `${notebookId}:${hashQuery(JSON.stringify({ sql, parameters }))}`;
   }
 
   get<T>(notebookId: string, sql: string, parameters: unknown[] = []): CachedQueryResult<T> | null {
@@ -30,7 +37,6 @@ class QueryResultCache {
       this.entries.delete(key);
       return null;
     }
-    // Refresh insertion order so the bounded cache behaves as an LRU.
     this.entries.delete(key);
     this.entries.set(key, entry);
     return { result: entry.result, createdAt: entry.createdAt };
@@ -55,9 +61,7 @@ class QueryResultCache {
     }
   }
 
-  clear(): void {
-    this.entries.clear();
-  }
+  clear(): void { this.entries.clear(); }
 }
 
 export const queryResultCache = new QueryResultCache();
