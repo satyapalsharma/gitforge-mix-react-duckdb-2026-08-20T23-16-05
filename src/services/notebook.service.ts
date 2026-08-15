@@ -1,6 +1,7 @@
 import type { Notebook, NotebookCreateInput, NotebookUpdateInput, Cell, CellType } from "@/types/notebook";
 import { NotebookModel } from "@/models/Notebook.model";
 import { QueryModel } from "@/models/Query.model";
+import { InviteService } from "@/services/invite.service";
 import { BadRequestError, UnauthorizedError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { notebookCreateSchema, notebookUpdateSchema } from "@/lib/validation";
@@ -38,7 +39,29 @@ export class NotebookService {
   }
 
   static findByUser(userId: string): Notebook[] {
-    return notebookModel.findByOwner(userId);
+    const owned = notebookModel.findByOwner(userId);
+    const accessibleIds = InviteService.getAccessibleNotebooks(userId);
+    const accessible = notebookModel.findByIds(accessibleIds);
+
+    const combined = [...owned];
+    const ownedIds = new Set(owned.map((nb) => nb.id));
+    for (const nb of accessible) {
+      if (!ownedIds.has(nb.id)) {
+        combined.push(nb);
+      }
+    }
+
+    return combined;
+  }
+
+  static canEdit(notebookId: string, userId: string): boolean {
+    const access = InviteService.checkAccess(notebookId, userId);
+    return access.hasAccess && access.role === "editor";
+  }
+
+  static canView(notebookId: string, userId: string): boolean {
+    const access = InviteService.checkAccess(notebookId, userId);
+    return access.hasAccess;
   }
 
   static update(input: UpdateNotebookInput): Notebook | undefined {
@@ -47,8 +70,12 @@ export class NotebookService {
       throw new NotFoundError("Notebook not found");
     }
 
-    if (notebook.ownerId !== input.userId) {
-      throw new ForbiddenError("You do not own this notebook");
+    const isOwner = notebook.ownerId === input.userId;
+    if (!isOwner) {
+      const canEdit = NotebookService.canEdit(input.notebookId, input.userId);
+      if (!canEdit) {
+        throw new ForbiddenError("You do not have permission to edit this notebook");
+      }
     }
 
     const validated = notebookUpdateSchema.parse(input.input);
@@ -62,7 +89,7 @@ export class NotebookService {
     }
 
     if (notebook.ownerId !== userId) {
-      throw new ForbiddenError("You do not own this notebook");
+      throw new ForbiddenError("Only the owner can delete this notebook");
     }
 
     return notebookModel.delete(notebookId);
@@ -75,7 +102,7 @@ export class NotebookService {
     }
 
     if (notebook.ownerId !== userId) {
-      throw new ForbiddenError("You do not own this notebook");
+      throw new ForbiddenError("Only the owner can duplicate this notebook");
     }
 
     return notebookModel.duplicate(notebookId, userId);
@@ -87,8 +114,12 @@ export class NotebookService {
       throw new NotFoundError("Notebook not found");
     }
 
-    if (notebook.ownerId !== userId) {
-      throw new ForbiddenError("You do not own this notebook");
+    const isOwner = notebook.ownerId === userId;
+    if (!isOwner) {
+      const canEdit = NotebookService.canEdit(input.notebookId, userId);
+      if (!canEdit) {
+        throw new ForbiddenError("You do not have permission to edit this notebook");
+      }
     }
 
     return notebookModel.addCell(input.notebookId, {
@@ -109,8 +140,12 @@ export class NotebookService {
       throw new NotFoundError("Notebook not found");
     }
 
-    if (notebook.ownerId !== userId) {
-      throw new ForbiddenError("You do not own this notebook");
+    const isOwner = notebook.ownerId === userId;
+    if (!isOwner) {
+      const canEdit = NotebookService.canEdit(notebookId, userId);
+      if (!canEdit) {
+        throw new ForbiddenError("You do not have permission to edit this notebook");
+      }
     }
 
     return notebookModel.updateCell(notebookId, cellId, data);
@@ -122,8 +157,12 @@ export class NotebookService {
       throw new NotFoundError("Notebook not found");
     }
 
-    if (notebook.ownerId !== userId) {
-      throw new ForbiddenError("You do not own this notebook");
+    const isOwner = notebook.ownerId === userId;
+    if (!isOwner) {
+      const canEdit = NotebookService.canEdit(notebookId, userId);
+      if (!canEdit) {
+        throw new ForbiddenError("You do not have permission to edit this notebook");
+      }
     }
 
     return notebookModel.deleteCell(notebookId, cellId);
@@ -140,8 +179,12 @@ export class NotebookService {
       throw new NotFoundError("Notebook not found");
     }
 
-    if (notebook.ownerId !== userId) {
-      throw new ForbiddenError("You do not own this notebook");
+    const isOwner = notebook.ownerId === userId;
+    if (!isOwner) {
+      const canEdit = NotebookService.canEdit(notebookId, userId);
+      if (!canEdit) {
+        throw new ForbiddenError("You do not have permission to execute queries in this notebook");
+      }
     }
 
     const result = await queryModel.execute({ sql });

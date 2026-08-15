@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Notebook, Cell, NotebookCreateInput, NotebookUpdateInput } from "@/types/notebook";
 import { NotebookService } from "@/services/notebook.service";
+import { InviteService } from "@/services/invite.service";
 import { logger } from "@/lib/logger";
 
 interface NotebookState {

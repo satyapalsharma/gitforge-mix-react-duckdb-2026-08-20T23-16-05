@@ -58,6 +58,18 @@ export class NotebookModel extends BaseModel<Notebook> {
       });
   }
 
+  findByIds(ids: string[]): Notebook[] {
+    return ids
+      .map((id) => this.notebooks.get(id))
+      .filter((nb): nb is Notebook => nb !== undefined)
+      .map((nb) => {
+        const notebookCells = Array.from(this.cells.values())
+          .filter((cell) => cell.notebookId === nb.id)
+          .sort((a, b) => a.position - b.position);
+        return { ...nb, cells: notebookCells };
+      });
+  }
+
   update(id: string, input: NotebookUpdateInput): Notebook | undefined {
     const notebook = this.notebooks.get(id);
     if (!notebook) return undefined;
