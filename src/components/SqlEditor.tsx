@@ -144,7 +144,7 @@ const SqlEditor: React.FC<SqlEditorProps> = ({
           spellCheck={false}
           autoComplete="off"
           autoCorrect="off"
-          autoCapitalize="off"}
+          autoCapitalize="off"
         />
       </div>
 
