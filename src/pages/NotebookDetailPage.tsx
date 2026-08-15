@@ -1,10 +1,8 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
 import SqlEditor from "@/components/SqlEditor";
-import QueryResultTable from "@/components/QueryResultTable";
-import type { Cell, QueryResult } from "@/types/query";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
   useEffect(() => {
@@ -19,11 +17,7 @@ const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, on
   );
 };
 
-interface CellWithResult extends Cell {
-  result?: QueryResult;
-  isExecuting?: boolean;
-  error?: string;
-}
+type CellErrorMap = Record<string, string>;
 
 const NotebookDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -36,18 +30,14 @@ const NotebookDetailPage: React.FC = () => {
     fetchNotebook,
     duplicateNotebook,
     clearError,
-    addCell,
-    updateCell,
-    deleteCell,
     executeCell,
   } = useNotebookStore();
 
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [cellsWithResults, setCellsWithResults] = useState<Map<string, CellWithResult>>(new Map());
+  const [cellErrors, setCellErrors] = useState<CellErrorMap>({});
   const [editingCellId, setEditingCellId] = useState<string | null>(null);
-  const [newCellType, setNewCellType] = useState<Cell["type"]>("sql");
-  const resultsEndRef = useRef<HTMLDivElement>(null);
+  const [cellSql, setCellSql] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (id) {
@@ -79,108 +69,48 @@ const NotebookDetailPage: React.FC = () => {
     }
   }, [id, user, duplicateNotebook, navigate]);
 
-  const handleAddCell = useCallback(async () => {
-    if (!id || !user) return;
-
-    const position = currentNotebook?.cells?.length ?? 0;
-    try {
-      const cell = await addCell(id, newCellType, "", position, user.id);
-      setEditingCellId(cell.id);
-    } catch {
-      // Error handled by store
-    }
-  }, [id, user, currentNotebook?.cells?.length, newCellType, addCell]);
-
-  const handleUpdateCellContent = useCallback(
-    async (cellId: string, content: string) => {
-      if (!id || !user) return;
-
-      setCellsWithResults((prev) => {
-        const next = new Map(prev);
-        const existing = next.get(cellId);
-        if (existing) {
-          next.set(cellId, { ...existing, content });
-        }
-        return next;
-      });
-
-      try {
-        await updateCell(id, cellId, { content }, user.id);
-      } catch {
-        // Error handled by store
-      }
-    },
-    [id, user, updateCell]
-  );
-
-  const handleDeleteCell = useCallback(
+  const handleExecuteCell = useCallback(
     async (cellId: string) => {
       if (!id || !user) return;
-
+      const sql = cellSql[cellId] ?? currentNotebook?.cells.find((c) => c.id === cellId)?.content ?? "";
       try {
-        await deleteCell(id, cellId, user.id);
-        setCellsWithResults((prev) => {
-          const next = new Map(prev);
-          next.delete(cellId);
-          return next;
-        });
-        if (editingCellId === cellId) {
-          setEditingCellId(null);
-        }
-      } catch {
-        // Error handled by store
-      }
-    },
-    [id, user, deleteCell, editingCellId]
-  );
-
-  const handleExecuteCell = useCallback(
-    async (cellId: string, sql: string) => {
-      if (!id || !user) return;
-
-      setCellsWithResults((prev) => {
-        const next = new Map(prev);
-        next.set(cellId, {
-          ...(next.get(cellId) ?? { id: cellId, type: "sql", content: sql, position: 0 }),
-          isExecuting: true,
-          error: undefined,
-        });
-        return next;
-      });
-
-      try {
-        const { result } = await executeCell(id, cellId, sql, user.id);
-        setCellsWithResults((prev) => {
-          const next = new Map(prev);
-          next.set(cellId, {
-            ...(next.get(cellId) ?? { id: cellId, type: "sql", content: sql, position: 0 }),
-            result,
-            isExecuting: false,
-            error: undefined,
-          });
+        await executeCell(id, cellId, sql, user.id);
+        setCellErrors((prev) => {
+          const next = { ...prev };
+          delete next[cellId];
           return next;
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Execution failed";
-        setCellsWithResults((prev) => {
-          const next = new Map(prev);
-          next.set(cellId, {
-            ...(next.get(cellId) ?? { id: cellId, type: "sql", content: sql, position: 0 }),
-            isExecuting: false,
-            error: message,
-          });
-          return next;
-        });
+        const message = err instanceof Error ? err.message : "Failed to execute query";
+        setCellErrors((prev) => ({ ...prev, [cellId]: message }));
       }
     },
-    [id, user, executeCell]
+    [id, user, executeCell, cellSql, currentNotebook]
   );
 
-  const handleStartEdit = useCallback((cellId: string) => {
-    setEditingCellId(cellId);
+  const handleCellChange = useCallback((cellId: string, content: string) => {
+    setCellSql((prev) => ({ ...prev, [cellId]: content }));
+    setCellErrors((prev) => {
+      if (prev[cellId]) {
+        const next = { ...prev };
+        delete next[cellId];
+        return next;
+      }
+      return prev;
+    });
   }, []);
 
-  const handleStopEdit = useCallback(() => {
+  const handleCellEditStart = useCallback((cellId: string, content: string) => {
+    setEditingCellId(cellId);
+    setCellSql((prev) => {
+      if (!(cellId in prev)) {
+        return { ...prev, [cellId]: content };
+      }
+      return prev;
+    });
+  }, []);
+
+  const handleCellEditStop = useCallback(() => {
     setEditingCellId(null);
   }, []);
 
@@ -235,133 +165,30 @@ const NotebookDetailPage: React.FC = () => {
           </div>
         ) : (
           <div style={styles.cellsContainer}>
-            {currentNotebook?.cells && currentNotebook?.cells.length > 0 ? (
-              currentNotebook.cells.map((cell, index) => {
-                const cellResult = cellsWithResults.get(cell.id);
+            {currentNotebook?.cells && currentNotebook.cells.length > 0 ? (
+              currentNotebook.cells.map((cell) => {
+                const isSqlCell = cell.type === "sql";
                 const isEditing = editingCellId === cell.id;
+                const currentSql = cellSql[cell.id] ?? cell.content;
+                const cellError = cellErrors[cell.id];
 
                 return (
                   <div key={cell.id} style={styles.cell}>
                     <div style={styles.cellHeader}>
-                      <div style={styles.cellHeaderLeft}>
-                        <span style={styles.cellType}>{cell.type}</span>
-                        <span style={styles.cellPosition}>Position: {cell.position}</span>
-                      </div>
-                      {isOwner && (
-                        <div style={styles.cellActions}>
-                          {!isEditing && (
-                            <>
-                              <button
-                                onClick={() => handleStartEdit(cell.id)}
-                                style={styles.iconButton}
-                                title="Edit cell"
-                              >
-                                ✏️
-                              </button>
-                              <button
-                                onClick={() => handleDeleteCell(cell.id)}
-                                style={styles.iconButton}
-                                title="Delete cell"
-                              >
-                                🗑️
-                              </button>
-                            </>
-                          )}
-                          {isEditing && (
-                            <button
-                              onClick={handleStopEdit}
-                              style={styles.iconButton}
-                              title="Stop editing"
-                            >
-                              ✅
-                            </button>
-                          )}
-                        </div>
-                      )}
+                      <span style={styles.cellType}>{cell.type}</span>
+                      <span style={styles.cellPosition}>Position: {cell.position}</span>
                     </div>
-
                     <div style={styles.cellContent}>
-                      {cell.type === "sql" ? (
-                        <div style={styles.sqlEditorContainer}>
-                          {isEditing ? (
-                            <div style={styles.editorWrapper}>
-                              <SqlEditor
-                                value={cell.content}
-                                onChange={(newValue) =>
-                                  handleUpdateCellContent(cell.id, newValue)
-                                }
-                                onExecute={() => handleExecuteCell(cell.id, cell.content)}
-                                placeholder="Enter SQL query..."
-                              />
-                              <div style={styles.editorFooter}>
-                                <span style={styles.editorHint}>
-                                  Press Ctrl+Enter (Cmd+Enter) to execute
-                                </span>
-                              </div>
-                            </div>
-                          ) : (
-                            <div
-                              style={styles.sqlDisplay}
-                              onClick={() => isOwner && handleStartEdit(cell.id)}
-                            >
-                              {cell.content ? (
-                                <SqlEditor
-                                  value={cell.content}
-                                  onChange={() => {}}
-                                  readOnly
-                                />
-                              ) : (
-                                <div style={styles.emptyCell}>
-                                  Click to add SQL query...
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {isEditing && (
-                            <div style={styles.executeRow}>
-                              <button
-                                onClick={() => handleExecuteCell(cell.id, cell.content)}
-                                disabled={cellResult?.isExecuting}
-                                style={{
-                                  ...styles.executeButton,
-                                  ...(cellResult?.isExecuting ? styles.buttonDisabled : {}),
-                                }}
-                              >
-                                {cellResult?.isExecuting ? "Executing..." : "▶ Execute"}
-                              </button>
-                            </div>
-                          )}
-
-                          {!isEditing && isOwner && (
-                            <div style={styles.executeRow}>
-                              <button
-                                onClick={() => handleExecuteCell(cell.id, cell.content)}
-                                disabled={cellResult?.isExecuting}
-                                style={{
-                                  ...styles.executeButton,
-                                  ...(cellResult?.isExecuting ? styles.buttonDisabled : {}),
-                                }}
-                              >
-                                {cellResult?.isExecuting ? "Executing..." : "▶ Execute"}
-                              </button>
-                            </div>
-                          )}
-
-                          {cellResult?.result && (
-                            <div style={styles.resultContainer}>
-                              <QueryResultTable result={cellResult.result} />
-                            </div>
-                          )}
-
-                          {cellResult?.error && (
-                            <div style={styles.errorContainer}>
-                              <strong>Error:</strong> {cellResult.error}
-                            </div>
-                          )}
-                        </div>
+                      {isSqlCell && isOwner ? (
+                        <SqlEditor
+                          sql={currentSql}
+                          onChange={(val) => handleCellChange(cell.id, val)}
+                          onExecute={() => handleExecuteCell(cell.id)}
+                          error={cellError ?? null}
+                          placeholder="Enter SQL query..."
+                        />
                       ) : (
-                        <div style={styles.cellPre}>{cell.content || "(empty)"}</div>
+                        <pre style={styles.cellPre}>{cell.content}</pre>
                       )}
                     </div>
                   </div>
@@ -370,23 +197,6 @@ const NotebookDetailPage: React.FC = () => {
             ) : (
               <div style={styles.emptyState}>
                 <p>This notebook has no cells yet.</p>
-              </div>
-            )}
-
-            {isOwner && (
-              <div style={styles.addCellContainer}>
-                <select
-                  value={newCellType}
-                  onChange={(e) => setNewCellType(e.target.value as Cell["type"])}
-                  style={styles.cellTypeSelect}
-                >
-                  <option value="sql">SQL</option>
-                  <option value="markdown">Markdown</option>
-                  <option value="text">Text</option>
-                </select>
-                <button onClick={handleAddCell} style={styles.addCellButton}>
-                  + Add Cell
-                </button>
               </div>
             )}
           </div>
@@ -479,11 +289,6 @@ const styles: Record<string, React.CSSProperties> = {
     backgroundColor: "#f9fafb",
     borderBottom: "1px solid #e5e7eb",
   },
-  cellHeaderLeft: {
-    display: "flex",
-    alignItems: "center",
-    gap: "12px",
-  },
   cellType: {
     fontSize: "12px",
     fontWeight: 600,
@@ -495,83 +300,12 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "12px",
     color: "#9ca3af",
   },
-  cellActions: {
-    display: "flex",
-    gap: "8px",
-  },
-  iconButton: {
-    background: "none",
-    border: "none",
-    cursor: "pointer",
-    fontSize: "16px",
-    padding: "4px 8px",
-    borderRadius: "4px",
-    transition: "background-color 0.15s ease",
-  },
   cellContent: {
-    padding: "16px",
-  },
-  sqlEditorContainer: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "12px",
-  },
-  editorWrapper: {
-    border: "1px solid #e5e7eb",
-    borderRadius: "8px",
-    overflow: "hidden",
-    height: "200px",
-  },
-  sqlDisplay: {
-    border: "1px solid #e5e7eb",
-    borderRadius: "8px",
-    overflow: "hidden",
-    cursor: "pointer",
-  },
-  emptyCell: {
-    padding: "40px 16px",
-    textAlign: "center",
-    color: "#9ca3af",
-    fontSize: "14px",
-  },
-  editorFooter: {
-    display: "flex",
-    justifyContent: "flex-end",
-    padding: "0 4px",
-  },
-  editorHint: {
-    fontSize: "12px",
-    color: "#9ca3af",
-  },
-  executeRow: {
-    display: "flex",
-    justifyContent: "flex-start",
-  },
-  executeButton: {
-    padding: "8px 16px",
-    fontSize: "13px",
-    fontWeight: 500,
-    color: "#ffffff",
-    backgroundColor: "#2563eb",
-    border: "none",
-    borderRadius: "6px",
-    cursor: "pointer",
-    transition: "background 0.15s ease",
-  },
-  resultContainer: {
-    marginTop: "12px",
-  },
-  errorContainer: {
-    marginTop: "12px",
-    padding: "12px 16px",
-    backgroundColor: "#fef2f2",
-    border: "1px solid #fecaca",
-    borderRadius: "6px",
-    color: "#dc2626",
-    fontSize: "14px",
+    padding: "0",
   },
   cellPre: {
     margin: 0,
+    padding: "16px",
     fontSize: "14px",
     lineHeight: 1.6,
     color: "#374151",
@@ -618,31 +352,6 @@ const styles: Record<string, React.CSSProperties> = {
     boxShadow: "0 4px 12px rgba(0, 0, 0, 0.15)",
     zIndex: 1000,
     animation: "slideIn 0.3s ease-out",
-  },
-  addCellContainer: {
-    display: "flex",
-    gap: "12px",
-    alignItems: "center",
-    marginTop: "8px",
-  },
-  cellTypeSelect: {
-    padding: "8px 12px",
-    fontSize: "14px",
-    border: "1px solid #d1d5db",
-    borderRadius: "6px",
-    backgroundColor: "#ffffff",
-    cursor: "pointer",
-  },
-  addCellButton: {
-    padding: "8px 16px",
-    fontSize: "14px",
-    fontWeight: 500,
-    color: "#ffffff",
-    backgroundColor: "#2563eb",
-    border: "none",
-    borderRadius: "6px",
-    cursor: "pointer",
-    transition: "background 0.15s ease",
   },
 };
 

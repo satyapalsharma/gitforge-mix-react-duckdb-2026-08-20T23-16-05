@@ -1,209 +1,361 @@
-import React, { useEffect, useRef, useCallback } from "react";
-import { EditorView } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
-import { sql, SQLite } from "@codemirror/lang-sql";
-import { keymap } from "@codemirror/view";
-import { defaultKeymap, indentWithTab } from "@codemirror/commands";
-import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
-import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
-import { getSchemaTables, getSchemaKeywords, buildSchemaCompletionSource } from "@/lib/sql-schema";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { parseSqlError, computeErrorOffset, type SqlError } from "@/lib/sql-error-parser";
 
 interface SqlEditorProps {
-  value: string;
-  onChange: (value: string) => void;
+  sql: string;
+  onChange: (sql: string) => void;
   onExecute?: () => void;
+  error?: string | null;
   placeholder?: string;
   readOnly?: boolean;
-  className?: string;
 }
 
 const SqlEditor: React.FC<SqlEditorProps> = ({
-  value,
+  sql,
   onChange,
   onExecute,
+  error,
   placeholder = "Enter SQL query...",
   readOnly = false,
-  className = "",
 }) => {
-  const editorRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<EditorView | null>(null);
-  const schemaRef = useRef<{ label: string; type: string }[]>([]);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const [internalError, setInternalError] = useState<string | null>(null);
+  const [isFocused, setIsFocused] = useState(false);
 
-  const loadSchema = useCallback(async () => {
-    try {
-      const tables = await getSchemaTables();
-      schemaRef.current = buildSchemaCompletionSource(tables);
-    } catch {
-      schemaRef.current = [];
+  const displayError = error ?? internalError;
+
+  // Parse error to extract position info
+  const parsedError: SqlError | null = useMemo(() => {
+    if (!displayError) return null;
+    return parseSqlError(displayError);
+  }, [displayError]);
+
+  // Compute the character offset of the error in the SQL string
+  const errorOffset: number | undefined = useMemo(() => {
+    if (!parsedError?.position || !sql) return undefined;
+    const { line, column } = parsedError.position;
+    if (line && column) {
+      return computeErrorOffset(sql, line, column);
+    }
+    if (line && parsedError.position.offset > 0) {
+      return computeErrorOffsetFromPosition(sql, line, parsedError.position.offset);
+    }
+    return undefined;
+  }, [parsedError, sql]);
+
+  // Sync scroll between textarea and overlay
+  const handleScroll = useCallback(() => {
+    if (textareaRef.current && overlayRef.current) {
+      overlayRef.current.scrollTop = textareaRef.current.scrollTop;
+      overlayRef.current.scrollLeft = textareaRef.current.scrollLeft;
     }
   }, []);
 
-  useEffect(() => {
-    loadSchema();
-    const interval = setInterval(loadSchema, 5 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [loadSchema]);
+  // Clear error when user edits
+  const handleChange = useCallback(
+    (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+      onChange(e.target.value);
+      if (internalError) {
+        setInternalError(null);
+      }
+    },
+    [onChange, internalError]
+  );
 
-  useEffect(() => {
-    if (!editorRef.current) return;
-
-    const schemaCompletionSource = (context: any) => {
-      const word = context.matchBefore(/\w*/);
-      if (!word || (word.from === word.to && !context.explicit)) return null;
-
-      const options = schemaRef.current.map((item) => ({
-        label: item.label,
-        type: item.type,
-      }));
-
-      const keywords = getSchemaKeywords().map((kw) => ({
-        label: kw,
-        type: "keyword",
-      }));
-
-      const allOptions = [...keywords, ...options];
-
-      const filtered = allOptions.filter((opt) =>
-        opt.label.toLowerCase().startsWith(word.text.toLowerCase())
-      );
-
-      if (filtered.length === 0) return null;
-
-      return {
-        from: word.from,
-        options: filtered.map((opt) => ({
-          label: opt.label,
-          type: opt.type,
-          boost: opt.type === "table" ? 10 : opt.type === "column" ? 5 : 0,
-        })),
-      };
-    };
-
-    const customTheme = EditorView.theme({
-      "&": {
-        height: "100%",
-        fontSize: "14px",
-        fontFamily: '"Fira Code", "JetBrains Mono", "SF Mono", "Cascadia Code", "Consolas", "Monaco", monospace',
-        backgroundColor: "#ffffff",
-        borderRadius: "8px",
-      },
-      ".cm-scroller": {
-        fontFamily: '"Fira Code", "JetBrains Mono", "SF Mono", "Cascadia Code", "Consolas", "Monaco", monospace',
-        fontSize: "14px",
-        lineHeight: "1.6",
-        overflow: "auto",
-      },
-      ".cm-content": {
-        caretColor: "#111827",
-        padding: "12px 0",
-      },
-      "&.cm-focused .cm-cursor": {
-        borderLeftColor: "#2563eb",
-      },
-      ".cm-gutters": {
-        backgroundColor: "#f9fafb",
-        color: "#9ca3af",
-        border: "none",
-        borderRight: "1px solid #e5e7eb",
-        minWidth: "48px",
-      },
-      ".cm-activeLineGutter": {
-        backgroundColor: "#f3f4f6",
-        color: "#6b7280",
-      },
-      ".cm-line": {
-        padding: "0 16px",
-      },
-      ".cm-selectionBackground": {
-        backgroundColor: "#dbeafe !important",
-      },
-      ".cm-selectionMatch": {
-        backgroundColor: "#dbeafe",
-      },
-    });
-
-    const state = EditorState.create({
-      doc: value,
-      extensions: [
-        sql({ dialect: SQLite }),
-        keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
-        highlightSelectionMatches(),
-        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-        customTheme,
-        EditorView.lineWrapping,
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            onChange(update.state.doc.toString());
+  // Handle keyboard shortcuts (Ctrl+Enter / Cmd+Enter to execute)
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        onExecute?.();
+      }
+      // Tab key inserts tab character
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const start = e.currentTarget.selectionStart;
+        const end = e.currentTarget.selectionEnd;
+        const newSql = sql.substring(0, start) + "  " + sql.substring(end);
+        onChange(newSql);
+        // Restore cursor position after state update
+        requestAnimationFrame(() => {
+          if (textareaRef.current) {
+            textareaRef.current.selectionStart = textareaRef.current.selectionEnd = start + 2;
           }
-        }),
-        EditorView.editable.of(!readOnly),
-        placeholder,
-        EditorView.contentAttributes.of({ "aria-label": "SQL Editor" }),
-        EditorView.inputAttributes.of({ "aria-autocomplete": "list" }),
-      ],
-    });
+        });
+      }
+    },
+    [onExecute, sql, onChange]
+  );
 
-    const view = new EditorView({
-      state,
-      parent: editorRef.current,
-    });
-
-    viewRef.current = view;
-
-    return () => {
-      view.destroy();
-      viewRef.current = null;
-    };
-  }, [onChange, placeholder, readOnly]);
-
-  useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-
-    const currentContent = view.state.doc.toString();
-    if (currentContent !== value) {
-      view.dispatch({
-        changes: {
-          from: 0,
-          to: currentContent.length,
-          insert: value,
-        },
-      });
+  // Build the highlighted overlay content
+  const renderOverlayContent = useMemo(() => {
+    if (!errorOffset || errorOffset >= sql.length) {
+      // No specific position, just escape and display
+      return escapeHtml(sql);
     }
-  }, [value]);
 
-  useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-
-    if (onExecute) {
-      const handleKeyDown = (event: KeyboardEvent) => {
-        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-          event.preventDefault();
-          onExecute();
-        }
-      };
-
-      view.contentDOM.addEventListener("keydown", handleKeyDown);
-      return () => {
-        view.contentDOM.removeEventListener("keydown", handleKeyDown);
-      };
+    const before = sql.substring(0, errorOffset);
+    // Find the end of the current token (next whitespace, comma, paren, or end of string)
+    let end = errorOffset;
+    while (end < sql.length && !/[\s,;(){}[\]]/.test(sql[end]!)) {
+      end++;
     }
-  }, [onExecute]);
+    const token = sql.substring(errorOffset, end);
+    const after = sql.substring(end);
+
+    return `${escapeHtml(before)}<span class=\"sql-error-highlight\">${escapeHtml(token)}</span>${escapeHtml(after)}`;
+  }, [sql, errorOffset]);
+
+  const showHighlight = !!parsedError?.position && !!errorOffset && errorOffset < sql.length;
 
   return (
     <div
-      ref={editorRef}
-      className={`sql-editor ${className}`}
-      style={{
-        border: "1px solid #e5e7eb",
-        borderRadius: "8px",
-        overflow: "hidden",
-        height: "100%",
-        minHeight: "200px",
-      }}
-    />
+      className={`sql-editor-container ${isFocused ? "focused" : ""} ${displayError ? "has-error" : ""}`}
+    >
+      <div className="sql-editor-wrapper">
+        {/* Overlay for highlighting */}
+        <div
+          ref={overlayRef}
+          className={`sql-editor-overlay ${showHighlight ? "show-highlight" : ""}`}
+          aria-hidden="true"
+        >
+          <pre className="sql-editor-pre">
+            {sql ? (
+              <code dangerouslySetInnerHTML={{ __html: renderOverlayContent + "\n" }} />
+            ) : (
+              <span className="sql-editor-placeholder">{placeholder}</span>
+            )}
+          </pre>
+        </div>
+
+        {/* Actual textarea */}
+        <textarea
+          ref={textareaRef}
+          className="sql-editor-textarea"
+          value={sql}
+          onChange={handleChange}
+          onScroll={handleScroll}
+          onKeyDown={handleKeyDown}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => setIsFocused(false)}
+          placeholder={placeholder}
+          readOnly={readOnly}
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"}
+        />
+      </div>
+
+      {/* Error message display */}
+      {displayError && (
+        <div className="sql-editor-error" role="alert">
+          <div className="sql-editor-error-icon">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M8 4.5V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <circle cx="8" cy="11.5" r="0.75" fill="currentColor" />
+            </svg>
+          </div>
+          <div className="sql-editor-error-content">
+            {parsedError?.position ? (
+              <span className="sql-editor-error-location">
+                Line {parsedError.position.line}, Column {parsedError.position.column}
+              </span>
+            ) : null}
+            <span className="sql-editor-error-message">{parsedError?.message ?? displayError}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Execute button */}
+      {onExecute && (
+        <button
+          className="sql-editor-execute"
+          onClick={onExecute}
+          title="Execute query (Ctrl+Enter)"
+          type="button"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M4 2.5L13.5 8L4 13.5V2.5Z" fill="currentColor" />
+          </svg>
+          <span>Run</span>
+        </button>
+      )}
+
+      <style>{`
+        .sql-editor-container {
+          position: relative;
+          border: 1px solid #d1d5db;
+          border-radius: 8px;
+          overflow: hidden;
+          transition: border-color 0.2s ease, box-shadow 0.2s ease;
+          background: #ffffff;
+        }
+
+        .sql-editor-container.focused {
+          border-color: #4f46e5;
+          box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+        }
+
+        .sql-editor-container.has-error {
+          border-color: #dc2626;
+          box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.1);
+        }
+
+        .sql-editor-wrapper {
+          position: relative;
+          min-height: 120px;
+          max-height: 400px;
+          overflow: auto;
+        }
+
+        .sql-editor-overlay {
+          position: absolute;
+          top: 0;
+          left: 0;
+          right: 0;
+          pointer-events: none;
+          overflow: hidden;
+          max-height: 400px;
+          opacity: 0;
+          transition: opacity 0.15s ease;
+        }
+
+        .sql-editor-overlay.show-highlight {
+          opacity: 1;
+        }
+
+        .sql-editor-pre {
+          margin: 0;
+          padding: 12px 16px;
+          font-family: "SF Mono", "Fira Code", "Fira Mono", Menlo, Consolas, monospace;
+          font-size: 14px;
+          line-height: 1.6;
+          color: transparent;
+          white-space: pre-wrap;
+          word-wrap: break-word;
+          overflow-wrap: break-word;
+        }
+
+        .sql-editor-pre code {
+          font-family: inherit;
+          font-size: inherit;
+          line-height: inherit;
+        }
+
+        .sql-editor-placeholder {
+          color: #9ca3af;
+        }
+
+        .sql-error-highlight {
+          color: transparent;
+          text-decoration: underline wavy #dc2626;
+          text-decoration-thickness: 2px;
+          text-underline-offset: 3px;
+        }
+
+        .sql-editor-textarea {
+          position: relative;
+          width: 100%;
+          min-height: 120px;
+          max-height: 400px;
+          padding: 12px 16px;
+          font-family: "SF Mono", "Fira Code", "Fira Mono", Menlo, Consolas, monospace;
+          font-size: 14px;
+          line-height: 1.6;
+          color: #1f2937;
+          background: transparent;
+          border: none;
+          outline: none;
+          resize: vertical;
+          white-space: pre-wrap;
+          word-wrap: break-word;
+          overflow-wrap: break-word;
+          tab-size: 2;
+          box-sizing: border-box;
+        }
+
+        .sql-editor-textarea::placeholder {
+          color: #9ca3af;
+        }
+
+        .sql-editor-error {
+          display: flex;
+          align-items: flex-start;
+          gap: 8px;
+          padding: 10px 16px;
+          background: #fef2f2;
+          border-top: 1px solid #fecaca;
+          color: #991b1b;
+          font-size: 13px;
+          line-height: 1.5;
+        }
+
+        .sql-editor-error-icon {
+          flex-shrink: 0;
+          margin-top: 1px;
+          color: #dc2626;
+        }
+
+        .sql-editor-error-content {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+
+        .sql-editor-error-location {
+          font-weight: 600;
+          font-size: 12px;
+          color: #b91c1c;
+          text-transform: uppercase;
+          letter-spacing: 0.03em;
+        }
+
+        .sql-editor-error-message {
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        .sql-editor-execute {
+          position: absolute;
+          bottom: 8px;
+          right: 8px;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 6px 14px;
+          font-size: 13px;
+          font-weight: 500;
+          color: #ffffff;
+          background: #2563eb;
+          border: none;
+          border-radius: 6px;
+          cursor: pointer;
+          transition: background-color 0.2s ease;
+          z-index: 2;
+        }
+
+        .sql-editor-execute:hover {
+          background: #1d4ed8;
+        }
+
+        .sql-editor-execute:active {
+          background: #1e40af;
+        }
+      `}</style>
+    </div>
   );
 };
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+export { SqlEditor };
 export default SqlEditor;
