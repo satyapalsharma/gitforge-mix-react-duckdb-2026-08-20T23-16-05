@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Notebook, Cell, NotebookCreateInput, NotebookUpdateInput } from "@/types/notebook";
+import type { Notebook, Cell, NotebookCreateInput, NotebookUpdateInput, NotebookSection, CreateSectionInput, UpdateSectionInput } from "@/types/notebook";
 import { NotebookService } from "@/services/notebook.service";
 import { InviteService } from "@/services/invite.service";
 import { logger } from "@/lib/logger";
@@ -15,12 +15,19 @@ interface NotebookState {
   updateNotebook: (notebookId: string, input: NotebookUpdateInput, userId: string) => Promise<Notebook | undefined>;
   deleteNotebook: (notebookId: string, userId: string) => Promise<boolean>;
   duplicateNotebook: (notebookId: string, userId: string) => Promise<Notebook | undefined>;
-  addCell: (notebookId: string, type: Cell["type"], content: string, position: number, userId: string) => Promise<Cell>;
+  addCell: (notebookId: string, type: Cell["type"], content: string, position: number, userId: string, sectionId?: string) => Promise<Cell>;
   updateCell: (notebookId: string, cellId: string, data: Partial<Cell>, userId: string) => Promise<Cell | undefined>;
   deleteCell: (notebookId: string, cellId: string, userId: string) => Promise<boolean>;
   executeCell: (notebookId: string, cellId: string, sql: string, userId: string) => Promise<{ result: import("@/types/query").QueryResult; history: import("@/types/query").QueryHistoryEntry }>;
   setCurrentNotebook: (notebook: Notebook | null) => void;
   clearError: () => void;
+  // Section methods
+  createSection: (notebookId: string, name: string, userId: string) => Promise<NotebookSection>;
+  updateSection: (notebookId: string, sectionId: string, data: UpdateSectionInput, userId: string) => Promise<NotebookSection | undefined>;
+  deleteSection: (notebookId: string, sectionId: string, userId: string) => Promise<boolean>;
+  toggleSectionCollapse: (notebookId: string, sectionId: string, userId: string) => Promise<NotebookSection | undefined>;
+  reorderSections: (notebookId: string, sectionIds: string[], userId: string) => Promise<NotebookSection[]>;
+  moveCellToSection: (notebookId: string, cellId: string, sectionId: string | undefined, userId: string) => Promise<Cell | undefined>;
 }
 
 export const useNotebookStore = create<NotebookState>((set, get) => ({
@@ -127,10 +134,10 @@ export const useNotebookStore = create<NotebookState>((set, get) => ({
     }
   },
 
-  addCell: async (notebookId: string, type: Cell["type"], content: string, position: number, userId: string) => {
+  addCell: async (notebookId: string, type: Cell["type"], content: string, position: number, userId: string, sectionId?: string) => {
     set({ isLoading: true, error: null });
     try {
-      const cell = NotebookService.addCell({ notebookId, type, content, position }, userId);
+      const cell = NotebookService.addCell({ notebookId, type, content, position, sectionId }, userId);
       set((state) => {
         const notebooks = state.notebooks.map((nb) => {
           if (nb.id === notebookId) {
@@ -255,5 +262,154 @@ export const useNotebookStore = create<NotebookState>((set, get) => ({
 
   clearError: () => {
     set({ error: null });
+  },
+
+  createSection: async (notebookId: string, name: string, userId: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const section = NotebookService.createSection({ notebookId, name }, userId);
+      set((state) => {
+        const notebooks = state.notebooks.map((nb) => {
+          if (nb.id === notebookId) {
+            return { ...nb, sections: [...nb.sections, section] };
+          }
+          return nb;
+        });
+        const currentNotebook = state.currentNotebook?.id === notebookId
+          ? { ...state.currentNotebook, sections: [...state.currentNotebook.sections, section] }
+          : state.currentNotebook;
+        return { notebooks, currentNotebook, isLoading: false };
+      });
+      return section;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to create section";
+      logger.error("Failed to create section", error);
+      set({ error: message, isLoading: false });
+      throw error;
+    }
+  },
+
+  updateSection: async (notebookId: string, sectionId: string, data: UpdateSectionInput, userId: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const updated = NotebookService.updateSection({ sectionId, notebookId, ...data }, userId);
+      if (updated) {
+        set((state) => {
+          const notebooks = state.notebooks.map((nb) => {
+            if (nb.id === notebookId) {
+              return {
+                ...nb,
+                sections: nb.sections.map((s) => (s.id === sectionId ? updated : s)),
+              };
+            }
+            return nb;
+          });
+          const currentNotebook = state.currentNotebook?.id === notebookId
+            ? {
+                ...state.currentNotebook,
+                sections: state.currentNotebook.sections.map((s) => (s.id === sectionId ? updated : s)),
+              }
+            : state.currentNotebook;
+          return { notebooks, currentNotebook, isLoading: false };
+        });
+      }
+      return updated;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to update section";
+      logger.error("Failed to update section", error);
+      set({ error: message, isLoading: false });
+      throw error;
+    }
+  },
+
+  deleteSection: async (notebookId: string, sectionId: string, userId: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const deleted = NotebookService.deleteSection(sectionId, notebookId, userId);
+      if (deleted) {
+        set((state) => {
+          const notebooks = state.notebooks.map((nb) => {
+            if (nb.id === notebookId) {
+              return { ...nb, sections: nb.sections.filter((s) => s.id !== sectionId) };
+            }
+            return nb;
+          });
+          const currentNotebook = state.currentNotebook?.id === notebookId
+            ? { ...state.currentNotebook, sections: state.currentNotebook.sections.filter((s) => s.id !== sectionId) }
+            : state.currentNotebook;
+          return { notebooks, currentNotebook, isLoading: false };
+        });
+      }
+      return deleted;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to delete section";
+      logger.error("Failed to delete section", error);
+      set({ error: message, isLoading: false });
+      throw error;
+    }
+  },
+
+  toggleSectionCollapse: async (notebookId: string, sectionId: string, userId: string) => {
+    const section = get().currentNotebook?.sections.find((s) => s.id === sectionId);
+    if (!section) return undefined;
+    return get().updateSection(notebookId, sectionId, { isCollapsed: !section.isCollapsed }, userId);
+  },
+
+  reorderSections: async (notebookId: string, sectionIds: string[], userId: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const sections = NotebookService.reorderSections(notebookId, sectionIds, userId);
+      set((state) => {
+        const notebooks = state.notebooks.map((nb) => {
+          if (nb.id === notebookId) {
+            return { ...nb, sections };
+          }
+          return nb;
+        });
+        const currentNotebook = state.currentNotebook?.id === notebookId
+          ? { ...state.currentNotebook, sections }
+          : state.currentNotebook;
+        return { notebooks, currentNotebook, isLoading: false };
+      });
+      return sections;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to reorder sections";
+      logger.error("Failed to reorder sections", error);
+      set({ error: message, isLoading: false });
+      throw error;
+    }
+  },
+
+  moveCellToSection: async (notebookId: string, cellId: string, sectionId: string | undefined, userId: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      const updated = await NotebookService.moveCellToSection(notebookId, cellId, sectionId, userId);
+      if (updated) {
+        set((state) => {
+          const notebooks = state.notebooks.map((nb) => {
+            if (nb.id === notebookId) {
+              return {
+                ...nb,
+                cells: nb.cells.map((c) => (c.id === cellId ? updated : c)),
+              };
+            }
+            return nb;
+          });
+          const currentNotebook = state.currentNotebook?.id === notebookId
+            ? {
+                ...state.currentNotebook,
+                cells: state.currentNotebook.cells.map((c) => (c.id === cellId ? updated : c)),
+              }
+            : state.currentNotebook;
+          return { notebooks, currentNotebook, isLoading: false };
+        });
+      }
+      return updated;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to move cell";
+      logger.error("Failed to move cell", error);
+      set({ error: message, isLoading: false });
+      throw error;
+    }
   },
 }));

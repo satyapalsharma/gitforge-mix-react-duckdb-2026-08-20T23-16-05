@@ -50,6 +50,7 @@ function initializeSchema(db: Database): void {
     `CREATE TABLE IF NOT EXISTS cells (
       id VARCHAR PRIMARY KEY,
       notebook_id VARCHAR NOT NULL,
+      section_id VARCHAR,
       type VARCHAR NOT NULL,
       content VARCHAR NOT NULL,
       position INTEGER NOT NULL,
@@ -60,6 +61,24 @@ function initializeSchema(db: Database): void {
     (err) => {
       if (err) {
         logger.error("Failed to create cells table", err);
+      }
+    }
+  );
+
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS notebook_sections (
+      id VARCHAR PRIMARY KEY,
+      notebook_id VARCHAR NOT NULL,
+      name VARCHAR NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      is_collapsed INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (notebook_id) REFERENCES notebooks(id) ON DELETE CASCADE
+    )`,
+    (err) => {
+      if (err) {
+        logger.error("Failed to create notebook_sections table", err);
       }
     }
   );
