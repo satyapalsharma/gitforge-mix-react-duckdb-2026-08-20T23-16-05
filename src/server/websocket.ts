@@ -1,5 +1,5 @@
 import { WebSocket, WebSocketServer } from "ws";
-import { http } from "http";
+import { Server, IncomingMessage } from "http";
 import { AuthService } from "@/api/auth";
 import { getDatabase } from "@/config/database";
 
@@ -62,7 +62,7 @@ function broadcastToNotebook(
   const message = JSON.stringify(data);
 
   for (const client of clients) {
-    if (client !== excludeClient && client.socket.readyState === WebSocket.OPEN) {
+    if (client !== excludeClient && client.socket.readyState === 1) {
       client.socket.send(message);
     }
   }
@@ -83,7 +83,7 @@ function broadcastPresence(notebookId: string): void {
 
   const message = JSON.stringify(presenceMessage);
   for (const client of clients) {
-    if (client.socket.readyState === WebSocket.OPEN) {
+    if (client.socket.readyState === 1) {
       client.socket.send(message);
     }
   }
@@ -103,14 +103,13 @@ function removeClient(client: Client): void {
   }
 }
 
-export function setupWebSocketServer(server: http.Server): void {
+export function setupWebSocketServer(server: Server): void {
   const wss = new WebSocketServer({ server });
 
-  wss.on("connection", (ws: WebSocket, req: http.IncomingMessage) => {
+  wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
     const url = new URL(req.url || "/", `http://${req.headers.host}`);
     const notebookId = url.searchParams.get("notebookId");
     const token = url.searchParams.get("token");
-    const userId = url.searchParams.get("userId");
     const userName = url.searchParams.get("userName") || "Anonymous";
 
     if (!notebookId || !token) {
@@ -125,7 +124,7 @@ export function setupWebSocketServer(server: http.Server): void {
       return;
     }
 
-    // Use the authenticated user ID from the session, fall back to query param
+    // Use the authenticated user ID from the session
     const authenticatedUserId = session.user.id;
 
     const client: Client = {
