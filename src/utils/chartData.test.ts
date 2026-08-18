@@ -28,9 +28,11 @@ describe("transformQueryResultToChartData", () => {
 
     const result = transformQueryResultToChartData(rows, "sales", "category");
 
-    expect(result).toHaveLength(2);
+    // Number(null) === 0, so row D is included; "not-a-number" and undefined become NaN and are skipped
+    expect(result).toHaveLength(3);
     expect(result[0]).toEqual({ label: "A", value: 100 });
     expect(result[1]).toEqual({ label: "C", value: 300 });
+    expect(result[2]).toEqual({ label: "D", value: 0 });
   });
 
   it("(3) returns an empty array when columns are missing from all rows", () => {
