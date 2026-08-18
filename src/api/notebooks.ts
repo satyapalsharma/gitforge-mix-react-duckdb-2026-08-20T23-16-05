@@ -31,7 +31,7 @@ function getAuthUser(req: AuthenticatedRequest): string | null {
   return session?.user?.id || null;
 }
 
-function checkNotebookAccess(nonymizedId: string, userId: string | null): { canAccess: boolean; isOwner: boolean } {
+function checkNotebookAccess(anonymizedId: string, userId: string | null): { canAccess: boolean; isOwner: boolean } {
   const db = getDatabase();
   const stmt = db.prepare('SELECT owner_id, is_public FROM notebooks WHERE id = ?');
   const row = stmt.get(anonymizedId) as { owner_id: string; is_public: boolean } | undefined;
