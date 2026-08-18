@@ -13,7 +13,7 @@ async function request<T>(
   const url = `${API_BASE}${endpoint}`;
 
   const headers: Record<string, string> = {
-    'Content-Type': 'application/application/json',
+    'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {}),
   };
 
@@ -73,4 +73,17 @@ export const api = {
 
   respondToInvite: (inviteId: string, accept: boolean) =>
     api.post(`/invites/${inviteId}/respond`, { accept }),
+
+  // Schedule API methods
+  listSchedules: (notebookId: string) =>
+    api.get<any[]>(`/notebooks/${notebookId}/schedules`),
+
+  createSchedule: (notebookId: string, data: { query: string; interval: 'hourly' | 'daily' }) =>
+    api.post(`/notebooks/${notebookId}/schedules`, data),
+
+  updateSchedule: (scheduleId: string, data: { status: 'active' | 'paused' }) =>
+    api.patch(`/schedules/${scheduleId}`, data),
+
+  deleteSchedule: (scheduleId: string) =>
+    api.delete(`/schedules/${scheduleId}`),
 };
