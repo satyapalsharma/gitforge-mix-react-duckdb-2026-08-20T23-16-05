@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
@@ -242,9 +242,9 @@ const NotebookDetailPage: React.FC = () => {
   const [newSectionName, setNewSectionName] = useState("");
   const [showAddSection, setShowAddSection] = useState(false);
 
-  // Collaboration state
+  // Collaboration hook
   const editorContainerRef = useRef<HTMLDivElement>(null);
-  const { cursors, activeUsers, sendCursor, isConnected } = useCollaboration(
+  const { cursors, activeUsers, sendCursor } = useCollaboration(
     id ?? "",
     user?.id ?? ""
   );
@@ -252,7 +252,7 @@ const NotebookDetailPage: React.FC = () => {
   // Filter out the local user from displayed cursors
   const remoteCursors = useMemo(() => {
     if (!user?.id) return cursors;
-    const filtered: Record<string, typeof cursors[string]> = {};
+    const filtered: Record<string, { x: number; y: number; userName: string; color: string }> = {};
     for (const [uid, data] of Object.entries(cursors)) {
       if (uid !== user.id) {
         filtered[uid] = data;
@@ -277,7 +277,7 @@ const NotebookDetailPage: React.FC = () => {
 
   // Ensure cursors have colors assigned
   const coloredCursors = useMemo(() => {
-    const result: Record<string, CursorData> = {};
+    const result: Record<string, { x: number; y: number; userName: string; color: string }> = {};
     for (const [uid, data] of Object.entries(remoteCursors)) {
       result[uid] = {
         ...data,
@@ -547,20 +547,6 @@ const NotebookDetailPage: React.FC = () => {
     </div>
   );
 };
-
-// ── Memoized helpers ─────────────────────────────────────────────────────────
-
-function useMemo<T>(factory: () => T, deps: unknown[]): T {
-  // This is a no-op wrapper since we're using React's useMemo via the import above.
-  // The actual useMemo is imported from React at the top of the file.
-  // This comment exists to document that useMemo is available.
-  return (() => {
-    throw new Error("useMemo should be imported from React");
-  })();
-}
-
-// Actually, let me re-check - useMemo is imported from React at the top.
-// The above function is dead code. Removing it in the actual implementation.
 
 const styles: Record<string, React.CSSProperties> = {
   container: {
