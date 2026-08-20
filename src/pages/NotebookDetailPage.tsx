@@ -3,7 +3,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
 import type { NotebookSection, Cell } from "@/types/notebook";
-import { QueryEditor } from "@/components/QueryEditor";
+import { api } from "@/api/client";
+import CommentPanel from "@/components/CommentPanel";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
   useEffect(() => {
@@ -15,6 +16,30 @@ const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, on
     <div style={styles.toast}>
       {message}
     </div>
+  );
+};
+
+const CommentIcon: React.FC<{
+  queryId: string;
+  onClick: () => void;
+  commentCount?: number;
+}> = ({ queryId, onClick, commentCount }) => {
+  return (
+    <button
+      onClick={onClick}
+      style={styles.commentIconButton}
+      title="View comments"
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M14 2H2C1.45 2 1 2.45 1 3v8c0 1.1.9 2 2 2h1l-1 3h10l-1-3h1c1.1 0 2-.9 2-2V3c0-.55-.45-1-1-1z" stroke="currentColor" strokeWidth="1.2" fill="none"/>
+        <circle cx="5.5" cy="7.5" r="1.2" fill="currentColor"/>
+        <circle cx="8" cy="7.5" r="1.2" fill="currentColor"/>
+        <circle cx="10.5" cy="7.5" r="1.2" fill="currentColor"/>
+      </svg>
+      {commentCount !== undefined && commentCount > 0 && (
+        <span style={styles.commentBadge}>{commentCount}</span>
+      )}
+    </button>
   );
 };
 
@@ -30,8 +55,9 @@ const SectionBlock: React.FC<{
   onAddCell: () => void;
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
-  isLoading: boolean;
-}> = ({ section, cells, isOwner, allSections, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell, isLoading }) => {
+  onOpenComments: (cellId: string) => void;
+  commentCounts: Record<string, number>;
+}> = ({ section, cells, isOwner, allSections, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell, onOpenComments, commentCounts }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(section.name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -109,7 +135,14 @@ const SectionBlock: React.FC<{
             cells.map((cell) => (
               <div key={cell.id} style={styles.cell}>
                 <div style={styles.cellHeader}>
-                  <span style={styles.cellType}>{cell.type}</span>
+                  <div style={styles.cellHeaderLeft}>
+                    <span style={styles.cellType}>{cell.type}</span>
+                    <CommentIcon
+                      queryId={cell.id}
+                      onClick={() => onOpenComments(cell.id)}
+                      commentCount={commentCounts[cell.id]}
+                    />
+                  </div>
                   <div style={styles.cellActions}>
                     <select
                       value={cell.sectionId ?? ""}
@@ -128,12 +161,18 @@ const SectionBlock: React.FC<{
                   </div>
                 </div>
                 <div style={styles.cellContent}>
-                  <QueryEditor
-                    sql={cell.content}
-                    onChange={(sql) => onCellContentChange(cell.id, sql)}
-                    onExecute={(sql) => onExecuteCell(cell.id, sql)}
-                    isLoading={isLoading}
+                  <textarea
+                    value={cell.content}
+                    onChange={(e) => onCellContentChange(cell.id, e.target.value)}
+                    style={styles.cellTextarea}
+                    rows={3}
                   />
+                  <button
+                    onClick={() => onExecuteCell(cell.id, cell.content)}
+                    style={styles.executeButton}
+                  >
+                    Run Query
+                  </button>
                 </div>
               </div>
             ))
@@ -158,8 +197,9 @@ const UngroupedBlock: React.FC<{
   onMoveCell: (cellId: string, sectionId: string | undefined) => void;
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
-  isLoading: boolean;
-}> = ({ cells, isOwner, allSections, onMoveCell, onCellContentChange, onExecuteCell, isLoading }) => {
+  onOpenComments: (cellId: string) => void;
+  commentCounts: Record<string, number>;
+}> = ({ cells, isOwner, allSections, onMoveCell, onCellContentChange, onExecuteCell, onOpenComments, commentCounts }) => {
   if (cells.length === 0) return null;
 
   return (
@@ -174,7 +214,14 @@ const UngroupedBlock: React.FC<{
         {cells.map((cell) => (
           <div key={cell.id} style={styles.cell}>
             <div style={styles.cellHeader}>
-              <span style={styles.cellType}>{cell.type}</span>
+              <div style={styles.cellHeaderLeft}>
+                <span style={styles.cellType}>{cell.type}</span>
+                <CommentIcon
+                  queryId={cell.id}
+                  onClick={() => onOpenComments(cell.id)}
+                  commentCount={commentCounts[cell.id]}
+                />
+              </div>
               <div style={styles.cellActions}>
                 <select
                   value={cell.sectionId ?? ""}
@@ -191,12 +238,18 @@ const UngroupedBlock: React.FC<{
               </div>
             </div>
             <div style={styles.cellContent}>
-              <QueryEditor
-                sql={cell.content}
-                onChange={(sql) => onCellContentChange(cell.id, sql)}
-                onExecute={(sql) => onExecuteCell(cell.id, sql)}
-                isLoading={isLoading}
+              <textarea
+                value={cell.content}
+                onChange={(e) => onCellContentChange(cell.id, e.target.value)}
+                style={styles.cellTextarea}
+                rows={3}
               />
+              <button
+                onClick={() => onExecuteCell(cell.id, cell.content)}
+                style={styles.executeButton}
+              >
+                Run Query
+              </button>
             </div>
           </div>
         ))}
@@ -230,6 +283,38 @@ const NotebookDetailPage: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [newSectionName, setNewSectionName] = useState("");
   const [showAddSection, setShowAddSection] = useState(false);
+  const [commentPanelOpen, setCommentPanelOpen] = useState(false);
+  const [selectedQueryId, setSelectedQueryId] = useState<string | null>(null);
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+
+  // Fetch comment counts for all queries in the notebook
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+
+    const fetchCommentCounts = async () => {
+      try {
+        const data = await api.get<{ comments: any[] }>(`/notebooks/${id}/comments`);
+        const counts: Record<string, number> = {};
+        for (const comment of data.comments || []) {
+          if (comment.queryId) {
+            counts[comment.queryId] = (counts[comment.queryId] || 0) + 1;
+          }
+        }
+        if (!cancelled) {
+          setCommentCounts(counts);
+        }
+      } catch {
+        // Silently fail - counts are optional
+      }
+    };
+
+    fetchCommentCounts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   useEffect(() => {
     if (id) {
@@ -346,6 +431,16 @@ const NotebookDetailPage: React.FC = () => {
     await handleAddCellToSection(undefined);
   }, [handleAddCellToSection]);
 
+  const handleOpenComments = useCallback((cellId: string) => {
+    setSelectedQueryId(cellId);
+    setCommentPanelOpen(true);
+  }, []);
+
+  const handleCloseComments = useCallback(() => {
+    setCommentPanelOpen(false);
+    setSelectedQueryId(null);
+  }, []);
+
   const getCellsForSection = useCallback((sectionId: string | undefined): Cell[] => {
     if (!currentNotebook) return [];
     return currentNotebook.cells.filter((c) => c.sectionId === sectionId);
@@ -380,6 +475,22 @@ const NotebookDetailPage: React.FC = () => {
         </div>
 
         <div style={styles.headerActions}>
+          <button
+            onClick={() => {
+              setSelectedQueryId(null);
+              setCommentPanelOpen(true);
+            }}
+            style={styles.commentToggleButton}
+            title="View all comments"
+          >
+            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M14 2H2C1.45 2 1 2.45 1 3v8c0 1.1.9 2 2 2h1l-1 3h10l-1-3h1c1.1 0 2-.9 2-2V3c0-.55-.45-1-1-1z" stroke="currentColor" strokeWidth="1.2" fill="none"/>
+              <circle cx="5.5" cy="7.5" r="1.2" fill="currentColor"/>
+              <circle cx="8" cy="7.5" r="1.2" fill="currentColor"/>
+              <circle cx="10.5" cy="7.5" r="1.2" fill="currentColor"/>
+            </svg>
+            <span>Comments</span>
+          </button>
           {isOwner && (
             <button
               onClick={handleDuplicate}
@@ -445,7 +556,8 @@ const NotebookDetailPage: React.FC = () => {
                 onAddCell={() => handleAddCellToSection(section.id)}
                 onCellContentChange={handleCellContentChange}
                 onExecuteCell={handleExecuteCell}
-                isLoading={isLoading}
+                onOpenComments={handleOpenComments}
+                commentCounts={commentCounts}
               />
             ))}
 
@@ -456,7 +568,8 @@ const NotebookDetailPage: React.FC = () => {
               onMoveCell={handleMoveCell}
               onCellContentChange={handleCellContentChange}
               onExecuteCell={handleExecuteCell}
-              isLoading={isLoading}
+              onOpenComments={handleOpenComments}
+              commentCounts={commentCounts}
             />
 
             {isOwner && sections.length === 0 && ungroupedCells.length === 0 && (
@@ -468,6 +581,15 @@ const NotebookDetailPage: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Comment Panel */}
+      <CommentPanel
+        notebookId={id || ""}
+        queryId={selectedQueryId}
+        isOpen={commentPanelOpen}
+        onClose={handleCloseComments}
+        currentUserId={user?.id || ""}
+      />
     </div>
   );
 };
@@ -505,6 +627,20 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     gap: "12px",
     alignItems: "center",
+  },
+  commentToggleButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "8px",
+    padding: "10px 20px",
+    fontSize: "14px",
+    fontWeight: 500,
+    color: "#374151",
+    backgroundColor: "#ffffff",
+    border: "1px solid #d1d5db",
+    borderRadius: "8px",
+    cursor: "pointer",
+    transition: "background-color 0.2s",
   },
   duplicateButton: {
     display: "inline-flex",
@@ -690,12 +826,47 @@ const styles: Record<string, React.CSSProperties> = {
     backgroundColor: "#f9fafb",
     borderBottom: "1px solid #e5e7eb",
   },
+  cellHeaderLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+  },
   cellType: {
     fontSize: "12px",
     fontWeight: 600,
     color: "#2563eb",
     textTransform: "uppercase",
     letterSpacing: "0.05em",
+  },
+  commentIconButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 4,
+    background: "none",
+    border: "none",
+    color: "#6b7280",
+    cursor: "pointer",
+    padding: "4px 6px",
+    borderRadius: 4,
+    position: "relative",
+    transition: "color 0.15s",
+  },
+  commentBadge: {
+    position: "absolute",
+    top: -2,
+    right: -4,
+    backgroundColor: "#ef4444",
+    color: "#ffffff",
+    fontSize: 9,
+    fontWeight: 700,
+    borderRadius: "50%",
+    width: 14,
+    height: 14,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 0,
+    lineHeight: 1,
   },
   cellActions: {
     display: "flex",
@@ -716,6 +887,30 @@ const styles: Record<string, React.CSSProperties> = {
   },
   cellContent: {
     padding: "16px",
+  },
+  cellTextarea: {
+    width: "100%",
+    margin: "0 0 12px 0",
+    padding: "12px",
+    fontSize: "14px",
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    lineHeight: 1.6,
+    color: "#374151",
+    border: "1px solid #e5e7eb",
+    borderRadius: "6px",
+    resize: "vertical",
+    boxSizing: "border-box",
+    outline: "none",
+  },
+  executeButton: {
+    padding: "8px 16px",
+    fontSize: "13px",
+    fontWeight: 500,
+    color: "#ffffff",
+    backgroundColor: "#2563eb",
+    border: "none",
+    borderRadius: "6px",
+    cursor: "pointer",
   },
   emptySection: {
     textAlign: "center",

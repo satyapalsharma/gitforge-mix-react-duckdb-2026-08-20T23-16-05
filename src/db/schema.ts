@@ -1,11 +1,11 @@
-export const NOTEBOOK_TEMPLATES_SCHEMA = `
-CREATE TABLE IF NOT EXISTS notebook_templates (
+export const COMMENTS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS comments (
   id VARCHAR PRIMARY KEY,
-  name VARCHAR NOT NULL,
-  description VARCHAR,
-  content VARCHAR NOT NULL,
-  is_public BOOLEAN NOT NULL DEFAULT FALSE,
-  created_by VARCHAR NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  notebook_id VARCHAR,
+  query_id VARCHAR,
+  parent_id VARCHAR,
+  content VARCHAR,
+  created_by VARCHAR,
+  created_at TIMESTAMP
 )
 `;

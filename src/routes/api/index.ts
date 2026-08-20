@@ -1,10 +1,10 @@
-import { Router } from "express";
-import notebooksRouter from "./notebooks";
-import { templatesRouter } from "@/server/routes/templates";
+import { Router } from 'express';
+import notebooksRouter from './notebooks';
+import commentsRouter from '@/server/routes/comments';
 
 const router = Router();
 
-router.use("/notebooks", notebooksRouter);
-router.use("/templates", templatesRouter);
+router.use('/api', notebooksRouter);
+router.use('/api', commentsRouter);
 
 export default router;
