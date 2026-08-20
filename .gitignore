@@ -80,3 +80,5 @@ Thumbs.db
 # Temp files
 .temp/
 .tmp/
+coverage/
+venv/
