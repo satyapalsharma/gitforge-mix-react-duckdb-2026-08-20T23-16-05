@@ -1,7 +1,9 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
+import { useCollaboration } from "@/hooks/useCollaboration";
+import { CollaboratorCursors, CursorOverlay, getColorForUserId } from "@/components/CollaboratorCursors";
 import type { NotebookSection, Cell } from "@/types/notebook";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
@@ -240,6 +242,62 @@ const NotebookDetailPage: React.FC = () => {
   const [newSectionName, setNewSectionName] = useState("");
   const [showAddSection, setShowAddSection] = useState(false);
 
+  // Collaboration hook
+  const editorContainerRef = useRef<HTMLDivElement>(null);
+  const { cursors, activeUsers, sendCursor } = useCollaboration(
+    id ?? "",
+    user?.id ?? ""
+  );
+
+  // Filter out the local user from displayed cursors
+  const remoteCursors = useMemo(() => {
+    if (!user?.id) return cursors;
+    const filtered: Record<string, { x: number; y: number; userName: string; color: string }> = {};
+    for (const [uid, data] of Object.entries(cursors)) {
+      if (uid !== user.id) {
+        filtered[uid] = data;
+      }
+    }
+    return filtered;
+  }, [cursors, user?.id]);
+
+  // Filter out the local user from the active users list
+  const remoteActiveUsers = useMemo(() => {
+    if (!user?.id) return activeUsers;
+    return activeUsers.filter((u) => u.userId !== user.id);
+  }, [activeUsers, user?.id]);
+
+  // Assign colors to active users that don't have one yet
+  const coloredActiveUsers = useMemo(() => {
+    return remoteActiveUsers.map((u) => ({
+      ...u,
+      color: u.color || getColorForUserId(u.userId),
+    }));
+  }, [remoteActiveUsers]);
+
+  // Ensure cursors have colors assigned
+  const coloredCursors = useMemo(() => {
+    const result: Record<string, { x: number; y: number; userName: string; color: string }> = {};
+    for (const [uid, data] of Object.entries(remoteCursors)) {
+      result[uid] = {
+        ...data,
+        color: data.color || getColorForUserId(uid),
+      };
+    }
+    return result;
+  }, [remoteCursors]);
+
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!editorContainerRef.current) return;
+      const rect = editorContainerRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      sendCursor(x, y);
+    },
+    [sendCursor]
+  );
+
   useEffect(() => {
     if (id) {
       fetchNotebook(id);
@@ -413,68 +471,79 @@ const NotebookDetailPage: React.FC = () => {
             <p>Loading notebook...</p>
           </div>
         ) : (
-          <div style={styles.sectionsContainer}>
-            {isOwner && (
-              <div style={styles.addSectionBar}>
-                {showAddSection ? (
-                  <div style={styles.addSectionForm}>
-                    <input
-                      value={newSectionName}
-                      onChange={(e) => setNewSectionName(e.target.value)}
-                      placeholder="Section name"
-                      style={styles.addSectionInput}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") handleCreateSection();
-                        if (e.key === "Escape") { setShowAddSection(false); setNewSectionName(""); }
-                      }}
-                      autoFocus
-                    />
-                    <button onClick={handleCreateSection} style={styles.addSectionSubmit}>Add</button>
-                    <button onClick={() => { setShowAddSection(false); setNewSectionName(""); }} style={styles.addSectionCancel}>Cancel</button>
+          <div
+            ref={editorContainerRef}
+            onMouseMove={handleMouseMove}
+            style={styles.editorContainer}
+          >
+            <CursorOverlay cursors={coloredCursors}>
+              <div style={styles.sectionsContainer}>
+                {isOwner && (
+                  <div style={styles.addSectionBar}>
+                    {showAddSection ? (
+                      <div style={styles.addSectionForm}>
+                        <input
+                          value={newSectionName}
+                          onChange={(e) => setNewSectionName(e.target.value)}
+                          placeholder="Section name"
+                          style={styles.addSectionInput}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") handleCreateSection();
+                            if (e.key === "Escape") { setShowAddSection(false); setNewSectionName(""); }
+                          }}
+                          autoFocus
+                        />
+                        <button onClick={handleCreateSection} style={styles.addSectionSubmit}>Add</button>
+                        <button onClick={() => { setShowAddSection(false); setNewSectionName(""); }} style={styles.addSectionCancel}>Cancel</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => setShowAddSection(true)} style={styles.addSectionButton}>
+                        + Add Section
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <button onClick={() => setShowAddSection(true)} style={styles.addSectionButton}>
-                    + Add Section
-                  </button>
+                )}
+
+                {sections.map((section) => (
+                  <SectionBlock
+                    key={section.id}
+                    section={section}
+                    cells={getCellsForSection(section.id)}
+                    isOwner={isOwner}
+                    allSections={sections}
+                    onToggleCollapse={() => handleToggleCollapse(section.id)}
+                    onRename={(name) => handleRenameSection(section.id, name)}
+                    onDelete={() => handleDeleteSection(section.id)}
+                    onMoveCell={handleMoveCell}
+                    onAddCell={() => handleAddCellToSection(section.id)}
+                    onCellContentChange={handleCellContentChange}
+                    onExecuteCell={handleExecuteCell}
+                  />
+                ))}
+
+                <UngroupedBlock
+                  cells={ungroupedCells}
+                  isOwner={isOwner}
+                  allSections={sections}
+                  onMoveCell={handleMoveCell}
+                  onCellContentChange={handleCellContentChange}
+                  onExecuteCell={handleExecuteCell}
+                />
+
+                {isOwner && sections.length === 0 && ungroupedCells.length === 0 && (
+                  <div style={styles.emptyState}>
+                    <p>This notebook has no cells yet.</p>
+                    <button onClick={handleAddUngroupedCell} style={styles.addCellButton}>Add First Query</button>
+                  </div>
                 )}
               </div>
-            )}
-
-            {sections.map((section) => (
-              <SectionBlock
-                key={section.id}
-                section={section}
-                cells={getCellsForSection(section.id)}
-                isOwner={isOwner}
-                allSections={sections}
-                onToggleCollapse={() => handleToggleCollapse(section.id)}
-                onRename={(name) => handleRenameSection(section.id, name)}
-                onDelete={() => handleDeleteSection(section.id)}
-                onMoveCell={handleMoveCell}
-                onAddCell={() => handleAddCellToSection(section.id)}
-                onCellContentChange={handleCellContentChange}
-                onExecuteCell={handleExecuteCell}
-              />
-            ))}
-
-            <UngroupedBlock
-              cells={ungroupedCells}
-              isOwner={isOwner}
-              allSections={sections}
-              onMoveCell={handleMoveCell}
-              onCellContentChange={handleCellContentChange}
-              onExecuteCell={handleExecuteCell}
-            />
-
-            {isOwner && sections.length === 0 && ungroupedCells.length === 0 && (
-              <div style={styles.emptyState}>
-                <p>This notebook has no cells yet.</p>
-                <button onClick={handleAddUngroupedCell} style={styles.addCellButton}>Add First Query</button>
-              </div>
-            )}
+            </CursorOverlay>
           </div>
         )}
       </div>
+
+      {/* Collaborators panel */}
+      <CollaboratorCursors cursors={coloredCursors} activeUsers={coloredActiveUsers} />
     </div>
   );
 };
@@ -542,6 +611,9 @@ const styles: Record<string, React.CSSProperties> = {
   },
   content: {
     marginTop: "16px",
+  },
+  editorContainer: {
+    position: "relative",
   },
   sectionsContainer: {
     display: "flex",
