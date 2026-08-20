@@ -1,6 +1,7 @@
 import Database from "duckdb";
 import { logger } from "@/lib/logger";
 import { env } from "@/config/env";
+import { initializeTemplateSchema } from "@/db/templates-schema";
 
 let dbInstance: Database | null = null;
 
@@ -10,6 +11,7 @@ export function getDatabase(): Database {
       dbInstance = new Database(env.VITE_DUCKDB_PATH);
       logger.info("DuckDB initialized", { path: env.VITE_DUCKDB_PATH });
       initializeSchema(dbInstance);
+      initializeTemplateSchema(dbInstance);
     } catch (error) {
       logger.error("Failed to initialize DuckDB", error);
       throw new Error("Database initialization failed");

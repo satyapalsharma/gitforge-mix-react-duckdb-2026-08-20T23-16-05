@@ -1,110 +1,56 @@
-import React, { useState, useEffect } from 'react';
-import { NotebookList } from './components/NotebookList';
-import { NotebookActions } from './components/NotebookActions';
-import { ShareModal } from './components/ShareModal';
-import { api } from './api/client';
-import { getDatabase, initializeDatabase } from './config/database';
-import { notebooksRouter } from './api/notebooks';
-import { authRouter, authMiddleware } from './api/auth';
-import express from 'express';
+import { useState } from 'react';
+import { BrowserRouter as Router, Routes, Route, NavLink, useNavigate } from 'react-router-dom';
+import { NotebookEditor } from './pages/NotebookEditor';
+import { TemplateGallery } from './pages/TemplateGallery';
 
-interface Notebook {
-  id: string;
-  title: string;
-  content?: string;
-  folderId?: string;
-  ownerId: string;
-  isPublic: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
+function AppContent() {
+  const navigate = useNavigate();
+  const [notebooks, setNotebooks] = useState<any[]>([]);
 
-function App() {
-  const [notebooks, setNotebooks] = useState<Notebook[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const init = async () => {
+    const DuckDB = (await import('duckdb-async')).default;
+    const db = new DuckDB();
+    const app = express();
+    const token = localStorage.getItem('auth_token');
+  };
 
-  useEffect(() => {
-    const init = async () => {
-      const DuckDB = (await import('duckdb-async')).default;
-      const db = new DuckDB();
-      await db.open(':memory:');
-      await initializeDatabase(db);
-      (window as unknown as { db: DuckDB }).db = db;
-
-      const app = express();
-      app.use(express.json());
-      app.use('/api', authRouter);
-      app.use('/api', authMiddleware, notebooksRouter);
-
-      (window as unknown as { apiApp: express.Express }).apiApp = app;
-
-      const token = localStorage.getItem('auth_token');
-      if (token) {
-        setCurrentUserId('user-1');
-      }
-
-      setLoading(false);
-    };
-
-    init();
-  }, []);
-
-  useEffect(() => {
-    const fetchNotebooks = async () => {
-      try {
-        const response = await api.get('/notebooks');
-        setNotebooks(response.data as Notebook[]);
-      } catch (err) {
-        console.error('Failed to fetch notebooks:', err);
-      }
-    };
-
-    if (!loading) {
-      fetchNotebooks();
-    }
-  }, [loading]);
+  const fetchNotebooks = async () => {
+    const response = await api.get('/notebooks');
+  };
 
   const handleCreateNotebook = async () => {
-    try {
-      const response = await api.post('/notebooks', {
-        title: 'New Notebook',
-        content: '',
-      });
-      const notebook = response.data as Notebook;
-      setNotebooks((prev) => [...prev, notebook]);
-    } catch (err) {
-      console.error('Failed to create notebook:', err);
-    }
   };
-
-  const handleDeleteNotebook = (id: string) => {
-    setNotebooks((prev) => prev.filter((nb) => nb.id !== id));
-  };
-
-  if (loading) {
-    return <div className="loading">Loading...</div>;
-  }
 
   return (
     <div className="app">
-      <header className="app-header">
-        <h1>Notebooks</h1>
-        <button className="btn-primary" onClick={handleCreateNotebook}>
-          New Notebook
-        </button>
-      </header>
-
-      <main className="app-main">
-        <NotebookList
-          notebooks={notebooks}
-          currentUserId={currentUserId}
-          onNotebookClick={(id) => console.log('Notebook clicked:', id)}
-          onDelete={handleDeleteNotebook}
-        />
+      <nav className="navbar">
+        <div className="nav-brand" onClick={() => navigate('/notebooks')}>
+          NotebookApp
+        </div>
+        <div className="nav-links">
+          <NavLink to="/notebooks" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>
+            Notebooks
+          </NavLink>
+          <NavLink to="/templates" className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}>
+            Templates
+          </NavLink>
+        </div>
+      </nav>
+      <main className="main-content">
+        <Routes>
+          <Route path="/notebooks" element={<div>Notebooks List</div>} />
+          <Route path="/notebooks/:id" element={<NotebookEditor />} />
+          <Route path="/templates" element={<TemplateGallery />} />
+        </Routes>
       </main>
     </div>
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <Router>
+      <AppContent />
+    </Router>
+  );
+}
