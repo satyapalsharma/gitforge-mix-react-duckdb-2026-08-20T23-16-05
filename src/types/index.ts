@@ -3,3 +3,7 @@ export * from "./notebook";
 export * from "./query";
 export * from "./team";
 export * from "./database";
+export * from "./invite";
+export * from "./comment";
+export * from "./scheduledQuery";
+export * from "./notebookTemplate";

@@ -106,21 +106,3 @@ export function computeErrorOffset(sql: string, line: number, column: number): n
   offset += Math.max(0, column - 1);
   return Math.min(offset, sql.length);
 }
-
-/**
- * Given a parsed SqlError with line and the original SQL string,
- * compute the 0-based character offset from a 1-based character position.
- */
-export function computeErrorOffsetFromPosition(
-  sql: string,
-  line: number,
-  position: number
-): number {
-  const lines = sql.split(/\r?\n/);
-  let offset = 0;
-  for (let i = 0; i < line - 1 && i < lines.length; i++) {
-    offset += lines[i].length + 1;
-  }
-  offset += Math.max(0, position - 1);
-  return Math.min(offset, sql.length);
-}

@@ -15,6 +15,9 @@ export const notebookCreateSchema: z.ZodType<NotebookCreateInput> =
     visibility: z.enum(["private", "team", "public"]),
     teamId: z.string().uuid().optional(),
     tags: z.array(z.string()).optional(),
+    isFavorite: z.boolean().optional(),
+    parentFolderId: z.string().uuid().optional(),
+    content: z.record(z.unknown()).optional(),
   });
 
 export const notebookUpdateSchema: z.ZodType<NotebookUpdateInput> =
@@ -23,6 +26,9 @@ export const notebookUpdateSchema: z.ZodType<NotebookUpdateInput> =
     description: z.string().max(2000).optional(),
     visibility: z.enum(["private", "team", "public"]).optional(),
     tags: z.array(z.string()).optional(),
+    isFavorite: z.boolean().optional(),
+    parentFolderId: z.string().uuid().optional(),
+    content: z.record(z.unknown()).optional(),
   });
 
 export const teamCreateSchema: z.ZodType<TeamCreateInput> = z.object({
