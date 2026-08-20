@@ -5,6 +5,7 @@ import { useAuthStore } from "@/stores/auth.store";
 import { useCollaboration } from "@/hooks/useCollaboration";
 import { CollaboratorCursors, CursorOverlay, getColorForUserId } from "@/components/CollaboratorCursors";
 import type { NotebookSection, Cell } from "@/types/notebook";
+import ScheduleManager from "@/components/ScheduleManager";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
   useEffect(() => {
@@ -421,6 +422,9 @@ const NotebookDetailPage: React.FC = () => {
   const ungroupedCells = getCellsForSection(undefined);
   const sections = currentNotebook?.sections ?? [];
 
+  // Determine the "current query" for the schedule form: use the first cell's content
+  const currentQuery = currentNotebook?.cells?.[0]?.content ?? "";
+
   if (!currentNotebook && !isLoading) {
     return (
       <div style={styles.container}>
@@ -448,19 +452,22 @@ const NotebookDetailPage: React.FC = () => {
 
         <div style={styles.headerActions}>
           {isOwner && (
-            <button
-              onClick={handleDuplicate}
-              disabled={isDuplicating || isLoading}
-              style={{
-                ...styles.duplicateButton,
-                ...(isDuplicating || isLoading ? styles.buttonDisabled : {}),
-              }}
-            >
-              {isDuplicating ? (
-                <span style={styles.spinner} />
-              ) : null}
-              <span>{isDuplicating ? "Duplicating..." : "Duplicate Notebook"}</span>
-            </button>
+            <>
+              <ScheduleManager notebookId={id!} currentQuery={currentQuery} />
+              <button
+                onClick={handleDuplicate}
+                disabled={isDuplicating || isLoading}
+                style={{
+                  ...styles.duplicateButton,
+                  ...(isDuplicating || isLoading ? styles.buttonDisabled : {}),
+                }}
+              >
+                {isDuplicating ? (
+                  <span style={styles.spinner} />
+                ) : null}
+                <span>{isDuplicating ? "Duplicating..." : "Duplicate Notebook"}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
