@@ -1,0 +1,32 @@
+coverage:
+  status:
+    project:
+      default:
+        target: 1%
+        threshold: 1%
+    patch:
+      default:
+        target: 5%
+        threshold: 5%
+
+ignore:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/test/**"
+  - "**/tests/**"
+  - "**/vitest.config.ts"
+  - "**/vite.config.ts"
+  - "**/.vscode/**"
+  - "**/.github/**"
+  - "**/docker-compose.yml"
+  - "**/Dockerfile"
+  - "**/.dockerignore"
+  - "**/.editorconfig"
+  - "**/.prettierrc.json"
+  - "**/.eslintrc.json"
+  - "**/tailwind.config.js"
+  - "**/postcss.config.js"
+  - "**/tsconfig*.json"
+  - "**/index.html"

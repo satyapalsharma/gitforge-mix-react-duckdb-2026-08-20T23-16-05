@@ -1,0 +1,31 @@
+# Configuration for https://probot.github.io/apps/stale/
+
+# Number of days of inactivity before an issue or pull request becomes stale
+daysUntilStale: 60
+
+# Number of days of inactivity before a stale issue or pull request is closed
+# Set to false to disable auto-closing
+daysUntilClose: 7
+
+# Issues or pull requests with these labels will never be marked as stale
+# Use `[]` to exempt no labels
+exemptLabels:
+  - pinned
+  - security
+
+# Label to use when marking as stale
+staleLabel: stale
+
+# Comment to post when marking as stale
+markComment: >
+  This issue has been automatically marked as stale because it has not had
+  recent activity. It will be closed in 7 days if no further activity occurs.
+  Thank you for your contributions.
+
+# Comment to post when closing a stale issue or pull request
+closeComment: >
+  This issue has been automatically closed due to inactivity. Feel free to
+  reopen it if the issue still exists and you would like to continue the discussion.
+
+# Limit the number of actions per hour (0 means unlimited)
+operationsPerRun: 30

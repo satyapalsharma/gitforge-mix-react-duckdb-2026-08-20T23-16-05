@@ -1,0 +1,14 @@
+# CODEOWNERS
+
+# Default owners for everything
+* @project-author
+
+# Source code
+/src/ @project-author
+/src/api/ @project-author
+/src/lib/ @project-author
+/src/types/ @project-author
+/src/components/ @project-author
+/src/pages/ @project-author
+/src/hooks/ @project-author
+/src/server/ @project-author
