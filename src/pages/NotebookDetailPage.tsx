@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
 import type { NotebookSection, Cell } from "@/types/notebook";
+import { api } from "@/api/client";
 import CommentPanel from "@/components/CommentPanel";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
@@ -55,7 +56,8 @@ const SectionBlock: React.FC<{
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
   onOpenComments: (cellId: string) => void;
-}> = ({ section, cells, isOwner, allSections, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell, onOpenComments }) => {
+  commentCounts: Record<string, number>;
+}> = ({ section, cells, isOwner, allSections, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell, onOpenComments, commentCounts }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(section.name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -138,6 +140,7 @@ const SectionBlock: React.FC<{
                     <CommentIcon
                       queryId={cell.id}
                       onClick={() => onOpenComments(cell.id)}
+                      commentCount={commentCounts[cell.id]}
                     />
                   </div>
                   <div style={styles.cellActions}>
@@ -195,7 +198,8 @@ const UngroupedBlock: React.FC<{
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
   onOpenComments: (cellId: string) => void;
-}> = ({ cells, isOwner, allSections, onMoveCell, onCellContentChange, onExecuteCell, onOpenComments }) => {
+  commentCounts: Record<string, number>;
+}> = ({ cells, isOwner, allSections, onMoveCell, onCellContentChange, onExecuteCell, onOpenComments, commentCounts }) => {
   if (cells.length === 0) return null;
 
   return (
@@ -215,6 +219,7 @@ const UngroupedBlock: React.FC<{
                 <CommentIcon
                   queryId={cell.id}
                   onClick={() => onOpenComments(cell.id)}
+                  commentCount={commentCounts[cell.id]}
                 />
               </div>
               <div style={styles.cellActions}>
@@ -281,6 +286,35 @@ const NotebookDetailPage: React.FC = () => {
   const [commentPanelOpen, setCommentPanelOpen] = useState(false);
   const [selectedQueryId, setSelectedQueryId] = useState<string | null>(null);
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+
+  // Fetch comment counts for all queries in the notebook
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+
+    const fetchCommentCounts = async () => {
+      try {
+        const data = await api.get<{ comments: any[] }>(`/notebooks/${id}/comments`);
+        const counts: Record<string, number> = {};
+        for (const comment of data.comments || []) {
+          if (comment.queryId) {
+            counts[comment.queryId] = (counts[comment.queryId] || 0) + 1;
+          }
+        }
+        if (!cancelled) {
+          setCommentCounts(counts);
+        }
+      } catch {
+        // Silently fail - counts are optional
+      }
+    };
+
+    fetchCommentCounts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   useEffect(() => {
     if (id) {
@@ -442,7 +476,10 @@ const NotebookDetailPage: React.FC = () => {
 
         <div style={styles.headerActions}>
           <button
-            onClick={() => setCommentPanelOpen(true)}
+            onClick={() => {
+              setSelectedQueryId(null);
+              setCommentPanelOpen(true);
+            }}
             style={styles.commentToggleButton}
             title="View all comments"
           >
@@ -520,6 +557,7 @@ const NotebookDetailPage: React.FC = () => {
                 onCellContentChange={handleCellContentChange}
                 onExecuteCell={handleExecuteCell}
                 onOpenComments={handleOpenComments}
+                commentCounts={commentCounts}
               />
             ))}
 
@@ -531,6 +569,7 @@ const NotebookDetailPage: React.FC = () => {
               onCellContentChange={handleCellContentChange}
               onExecuteCell={handleExecuteCell}
               onOpenComments={handleOpenComments}
+              commentCounts={commentCounts}
             />
 
             {isOwner && sections.length === 0 && ungroupedCells.length === 0 && (
