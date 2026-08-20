@@ -3,8 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useNotebookStore } from "@/stores/notebook.store";
 import { useAuthStore } from "@/stores/auth.store";
 import type { NotebookSection, Cell } from "@/types/notebook";
-import FileImportModal from "@/components/FileImportModal";
-import type { ImportPreview } from "@/components/FileImportModal";
+import { QueryEditor } from "@/components/QueryEditor";
 
 const Toast: React.FC<{ message: string; onClose: () => void }> = ({ message, onClose }) => {
   useEffect(() => {
@@ -31,7 +30,8 @@ const SectionBlock: React.FC<{
   onAddCell: () => void;
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
-}> = ({ section, cells, isOwner, allSections, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell }) => {
+  isLoading: boolean;
+}> = ({ section, cells, isOwner, allSections, onToggleCollapse, onRename, onDelete, onMoveCell, onAddCell, onCellContentChange, onExecuteCell, isLoading }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(section.name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -128,18 +128,12 @@ const SectionBlock: React.FC<{
                   </div>
                 </div>
                 <div style={styles.cellContent}>
-                  <textarea
-                    value={cell.content}
-                    onChange={(e) => onCellContentChange(cell.id, e.target.value)}
-                    style={styles.cellTextarea}
-                    rows={3}
+                  <QueryEditor
+                    sql={cell.content}
+                    onChange={(sql) => onCellContentChange(cell.id, sql)}
+                    onExecute={(sql) => onExecuteCell(cell.id, sql)}
+                    isLoading={isLoading}
                   />
-                  <button
-                    onClick={() => onExecuteCell(cell.id, cell.content)}
-                    style={styles.executeButton}
-                  >
-                    Run Query
-                  </button>
                 </div>
               </div>
             ))
@@ -164,7 +158,8 @@ const UngroupedBlock: React.FC<{
   onMoveCell: (cellId: string, sectionId: string | undefined) => void;
   onCellContentChange: (cellId: string, content: string) => void;
   onExecuteCell: (cellId: string, sql: string) => void;
-}> = ({ cells, isOwner, allSections, onMoveCell, onCellContentChange, onExecuteCell }) => {
+  isLoading: boolean;
+}> = ({ cells, isOwner, allSections, onMoveCell, onCellContentChange, onExecuteCell, isLoading }) => {
   if (cells.length === 0) return null;
 
   return (
@@ -196,18 +191,12 @@ const UngroupedBlock: React.FC<{
               </div>
             </div>
             <div style={styles.cellContent}>
-              <textarea
-                value={cell.content}
-                onChange={(e) => onCellContentChange(cell.id, e.target.value)}
-                style={styles.cellTextarea}
-                rows={3}
+              <QueryEditor
+                sql={cell.content}
+                onChange={(sql) => onCellContentChange(cell.id, sql)}
+                onExecute={(sql) => onExecuteCell(cell.id, sql)}
+                isLoading={isLoading}
               />
-              <button
-                onClick={() => onExecuteCell(cell.id, cell.content)}
-                style={styles.executeButton}
-              >
-                Run Query
-              </button>
             </div>
           </div>
         ))}
@@ -241,7 +230,6 @@ const NotebookDetailPage: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [newSectionName, setNewSectionName] = useState("");
   const [showAddSection, setShowAddSection] = useState(false);
-  const [showImportModal, setShowImportModal] = useState(false);
 
   useEffect(() => {
     if (id) {
@@ -358,16 +346,6 @@ const NotebookDetailPage: React.FC = () => {
     await handleAddCellToSection(undefined);
   }, [handleAddCellToSection]);
 
-  const handleImport = useCallback(async (_result: ImportPreview) => {
-    if (!id) return;
-    try {
-      await fetchNotebook(id);
-      setToast(`File imported successfully as ${_result.tableName}`);
-    } catch {
-      // handled by store
-    }
-  }, [id, fetchNotebook]);
-
   const getCellsForSection = useCallback((sectionId: string | undefined): Cell[] => {
     if (!currentNotebook) return [];
     return currentNotebook.cells.filter((c) => c.sectionId === sectionId);
@@ -393,15 +371,6 @@ const NotebookDetailPage: React.FC = () => {
     <div style={styles.container}>
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
 
-      {showImportModal && (
-        <FileImportModal
-          isOpen={showImportModal}
-          notebookId={id!}
-          onClose={() => setShowImportModal(false)}
-          onImport={handleImport}
-        />
-      )}
-
       <div style={styles.header}>
         <div style={styles.headerLeft}>
           <h1 style={styles.title}>{currentNotebook?.title || "Loading..."}</h1>
@@ -412,31 +381,19 @@ const NotebookDetailPage: React.FC = () => {
 
         <div style={styles.headerActions}>
           {isOwner && (
-            <>
-              <button
-                onClick={() => setShowImportModal(true)}
-                disabled={isLoading}
-                style={{
-                  ...styles.importButton,
-                  ...(isLoading ? styles.buttonDisabled : {}),
-                }}
-              >
-                Import File
-              </button>
-              <button
-                onClick={handleDuplicate}
-                disabled={isDuplicating || isLoading}
-                style={{
-                  ...styles.duplicateButton,
-                  ...(isDuplicating || isLoading ? styles.buttonDisabled : {}),
-                }}
-              >
-                {isDuplicating ? (
-                  <span style={styles.spinner} />
-                ) : null}
-                <span>{isDuplicating ? "Duplicating..." : "Duplicate Notebook"}</span>
-              </button>
-            </>
+            <button
+              onClick={handleDuplicate}
+              disabled={isDuplicating || isLoading}
+              style={{
+                ...styles.duplicateButton,
+                ...(isDuplicating || isLoading ? styles.buttonDisabled : {}),
+              }}
+            >
+              {isDuplicating ? (
+                <span style={styles.spinner} />
+              ) : null}
+              <span>{isDuplicating ? "Duplicating..." : "Duplicate Notebook"}</span>
+            </button>
           )}
         </div>
       </div>
@@ -488,6 +445,7 @@ const NotebookDetailPage: React.FC = () => {
                 onAddCell={() => handleAddCellToSection(section.id)}
                 onCellContentChange={handleCellContentChange}
                 onExecuteCell={handleExecuteCell}
+                isLoading={isLoading}
               />
             ))}
 
@@ -498,6 +456,7 @@ const NotebookDetailPage: React.FC = () => {
               onMoveCell={handleMoveCell}
               onCellContentChange={handleCellContentChange}
               onExecuteCell={handleExecuteCell}
+              isLoading={isLoading}
             />
 
             {isOwner && sections.length === 0 && ungroupedCells.length === 0 && (
@@ -546,20 +505,6 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     gap: "12px",
     alignItems: "center",
-  },
-  importButton: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "8px",
-    padding: "10px 20px",
-    fontSize: "14px",
-    fontWeight: 500,
-    color: "#ffffff",
-    backgroundColor: "#7c3aed",
-    border: "none",
-    borderRadius: "8px",
-    cursor: "pointer",
-    transition: "background-color 0.2s",
   },
   duplicateButton: {
     display: "inline-flex",
@@ -771,30 +716,6 @@ const styles: Record<string, React.CSSProperties> = {
   },
   cellContent: {
     padding: "16px",
-  },
-  cellTextarea: {
-    width: "100%",
-    margin: "0 0 12px 0",
-    padding: "12px",
-    fontSize: "14px",
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-    lineHeight: 1.6,
-    color: "#374151",
-    border: "1px solid #e5e7eb",
-    borderRadius: "6px",
-    resize: "vertical",
-    boxSizing: "border-box",
-    outline: "none",
-  },
-  executeButton: {
-    padding: "8px 16px",
-    fontSize: "13px",
-    fontWeight: 500,
-    color: "#ffffff",
-    backgroundColor: "#2563eb",
-    border: "none",
-    borderRadius: "6px",
-    cursor: "pointer",
   },
   emptySection: {
     textAlign: "center",
