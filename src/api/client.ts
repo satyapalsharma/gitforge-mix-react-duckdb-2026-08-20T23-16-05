@@ -13,7 +13,7 @@ async function request<T>(
   const url = `${API_BASE}${endpoint}`;
 
   const headers: Record<string, string> = {
-    'Content-Type': 'application/application/json',
+    'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {}),
   };
 
