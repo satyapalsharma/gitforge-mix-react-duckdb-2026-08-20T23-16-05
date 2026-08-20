@@ -1,47 +1,82 @@
+# Dependencies
 node_modules/
+
+# Build outputs
+dist/
+build/
+.out/
+out/
 .next/
 .nuxt/
 .output/
-out/
-dist/
-build/
-coverage/
+.svelte-kit/
 .turbo/
 .vercel/
-.svelte-kit/
+
+# Cache
 .cache/
 .parcel-cache/
+.vite/
 .venv/
-venv/
 __pycache__/
-*.pyc
-*.pyo
-.pytest_cache/
 .mypy_cache/
+.pytest_cache/
 .ruff_cache/
-*.egg-info/
 .tox/
 htmlcov/
 .hypothesis/
+
+# Python
+*.pyc
+*.pyo
+*.egg-info/
+
+# Rust
 target/
 **/*.rs.bk
 *.pdb
 vendor/
+
+# Binaries
 *.exe
 *.dll
 *.so
 *.dylib
 *.test
 .gradle/
+
+# IDE
 .idea/
 .vscode/
-*.log
+*.swp
+*.swo
+
+# OS
 .DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Environment
 .env
 .env.*
 !.env.example
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.local
+
+# Secrets
 *.pem
 *.key
+
+# Git forge
 .gitforge_*.msg
 .gitforge_*.tmp
 .git-askpass
+
+# Temp files
+.temp/
+.tmp/
