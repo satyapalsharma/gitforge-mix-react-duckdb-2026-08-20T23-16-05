@@ -13,11 +13,10 @@ async function request<T>(
   const url = `${API_BASE}${endpoint}`;
 
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {}),
   };
 
-  if (token) {
+  if (token && !(options.body instanceof FormData)) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
@@ -52,6 +51,12 @@ export const api = {
     }),
   delete: <T>(endpoint: string) => request<T>(endpoint, { method: 'DELETE' }),
 
+  upload: <T>(endpoint: string, formData: FormData) =>
+    request<T>(endpoint, {
+      method: 'POST',
+      body: formData,
+    }),
+
   // Invite API methods
   sendInvite: (notebookId: string, inviteeEmail: string, role: 'viewer' | 'editor') =>
     api.post(`/notebooks/${notebookId}/invites`, { inviteeEmail, role }),
@@ -74,16 +79,14 @@ export const api = {
   respondToInvite: (inviteId: string, accept: boolean) =>
     api.post(`/invites/${inviteId}/respond`, { accept }),
 
-  // Schedule API methods
-  listSchedules: (notebookId: string) =>
-    api.get<any[]>(`/notebooks/${notebookId}/schedules`),
-
-  createSchedule: (notebookId: string, data: { query: string; interval: 'hourly' | 'daily' }) =>
-    api.post(`/notebooks/${notebookId}/schedules`, data),
-
-  updateSchedule: (scheduleId: string, data: { status: 'active' | 'paused' }) =>
-    api.patch(`/schedules/${scheduleId}`, data),
-
-  deleteSchedule: (scheduleId: string) =>
-    api.delete(`/schedules/${scheduleId}`),
+  importFile: (notebookId: string, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.upload<{
+      tableName: string;
+      preview: Record<string, unknown>[];
+      schema: { name: string; type: string }[];
+      rowCount: number;
+    }>(`/notebooks/${notebookId}/import`, formData);
+  },
 };

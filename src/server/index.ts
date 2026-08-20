@@ -1,20 +1,16 @@
 import express from "express";
 import cors from "cors";
-import { createServer } from "http";
 import { statsRouter } from "@/api/stats";
-import { setupWebSocketServer } from "./websocket";
+import importRouter from "./routes/import";
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
 app.use("/api/stats", statsRouter);
+app.use("/api", importRouter);
 
-const PORT = process.env.PORT || 8090;
-const server = createServer(app);
-
-setupWebSocketServer(server);
-
-server.listen(PORT, () => {
+const PORT = 8090;
+app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
